@@ -306,6 +306,33 @@ impl PageManager {
         }
     }
 
+    /// Recursively clone a page-table tree (huge-page leaves are kept as-is).
+    fn deep_clone_level(&self, src_paddr: u64, level: usize) -> Option<u64> {
+        let new = self.clone_table(src_paddr)?;
+        if level < 3 {
+            unsafe {
+                let dst = PageTable::at(new);
+                for i in 0..ENTRIES_PER_TABLE {
+                    let e = dst.entry(i);
+                    if e & PFlags::PRESENT.bits() == 0 || e & PFlags::HUGE.bits() != 0 {
+                        continue;
+                    }
+                    let child = self.deep_clone_level(e & ADDR_MASK, level + 1)?;
+                    let flags = (e & 0xFFF) | (e & PFlags::NO_EXEC.bits());
+                    dst.set_entry(i, child | flags | PFlags::PRESENT.bits());
+                }
+            }
+        }
+        Some(new)
+    }
+
+    /// Deep-clone the active PML4: every non-huge page-table level gets its
+    /// own frame. Used by the block driver so page-table mutations in the
+    /// driver's address space cannot affect the core (data frames stay shared).
+    pub fn clone_current_pml4_deep(&self) -> Option<u64> {
+        self.deep_clone_level(current_pml4(), 0)
+    }
+
     /// Clone the currently active PML4 into a fresh frame. Lower page tables
     /// stay shared: this gives a task its own top-level address space while
     /// keeping kernel mappings (identity map, heap, MMIO) identical.

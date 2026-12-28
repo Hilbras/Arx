@@ -25,20 +25,23 @@ fn addr_of(s: *const u8) -> u64 {
     s as u64
 }
 
-fn page_flags(va: u64, text: (u64, u64), ro: (u64, u64), rw: (u64, u64)) -> Option<PFlags> {
+fn page_flags(va: u64, text: (u64, u64), ro: (u64, u64), rw: (u64, u64)) -> PFlags {
     let end = va + 4096;
     if va < text.1 && end > text.0 {
-        Some(PFlags::PRESENT)
+        PFlags::PRESENT
     } else if va < ro.1 && end > ro.0 {
-        Some(PFlags::PRESENT.union(PFlags::NO_EXEC))
+        PFlags::PRESENT.union(PFlags::NO_EXEC)
     } else if (va < rw.1 && end > rw.0) || va >= 0x10_0000 {
-        Some(
-            PFlags::PRESENT
-                .union(PFlags::WRITABLE)
-                .union(PFlags::NO_EXEC),
-        )
+        PFlags::PRESENT
+            .union(PFlags::WRITABLE)
+            .union(PFlags::NO_EXEC)
     } else {
-        None
+        // Low 1 MiB: data-only (RW + NX). The AP trampoline page at 0x8000 is
+        // temporarily writable here and switched to RX after the copy in
+        // smp::bring_up via set_page_rx().
+        PFlags::PRESENT
+            .union(PFlags::WRITABLE)
+            .union(PFlags::NO_EXEC)
     }
 }
 
@@ -70,10 +73,7 @@ pub unsafe fn lock_image(pm: &PageManager, frames: *mut FrameAlloc) {
         for k in 0..512usize {
             let va = j as u64 * HUGE_2M + k as u64 * 4096;
             let pa = base + k as u64 * 4096;
-            let flags = match page_flags(va, text, ro, rw) {
-                Some(f) => f,
-                None => PFlags((e & LOW_FLAGS & !PFlags::HUGE.bits()) | (e & PFlags::NO_EXEC.bits())),
-            };
+            let flags = page_flags(va, text, ro, rw);
             pt.set_entry(k, pa | flags.bits());
         }
         let parent = (e & LOW_FLAGS & !PFlags::HUGE.bits()) | (e & PFlags::NO_EXEC.bits());
@@ -81,4 +81,18 @@ pub unsafe fn lock_image(pm: &PageManager, frames: *mut FrameAlloc) {
     }
     // Flush the whole TLB now that every PTE is final.
     core::arch::asm!("mov cr3, {}", in(reg) pm.pml4_paddr, options(nostack));
+}
+
+/// Switch an already-mapped identity page to RX (no write, executable).
+/// Used for the AP trampoline page after it is copied and before SIPI.
+pub unsafe fn set_page_rx(vaddr: u64) {
+    let page = vaddr & !0xFFF;
+    let pm = crate::page_manager();
+    let pa = pm
+        .translate(page)
+        .unwrap_or_else(|| crate::test::fail("harden: set_page_rx unmapped")) as u64
+        & 0x000F_FFFF_FFFF_F000;
+    if pm.map_page(page, pa, PFlags::PRESENT).is_none() {
+        crate::test::fail("harden: set_page_rx failed");
+    }
 }

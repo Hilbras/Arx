@@ -63,13 +63,20 @@ pub struct BootInfo {
 }
 
 pub const MAX_REGIONS: usize = 128;
+const IDENTITY_LIMIT: u64 = 0x4000_0000; // 1 GiB boot identity map
 
 /// Safety: `paddr` must point at a real, readable `HvmStartInfo` (identity-mapped).
-/// We validate the magic before trusting anything else, and cap the entry count
-/// so a corrupt table can't walk us out of the copied buffer.
+/// The PVH ABI carries no checksum, so validate structure instead: magic,
+/// supported version, bounded/aligned pointers inside the identity map,
+/// bounded entry count, and overflow-free memory ranges.
 pub unsafe fn parse(paddr: u64) -> Option<BootInfo> {
+    if paddr == 0 || paddr % 8 != 0 || paddr >= IDENTITY_LIMIT {
+        return None;
+    }
     let info = paddr as *const HvmStartInfo;
-    if core::ptr::read_volatile(info).magic != HVM_MAGIC {
+    let magic = core::ptr::read_volatile(info).magic;
+    let version = core::ptr::read_volatile(info).version;
+    if magic != HVM_MAGIC || version > 1 {
         return None;
     }
 
@@ -83,17 +90,29 @@ pub unsafe fn parse(paddr: u64) -> Option<BootInfo> {
     // Version >= 1: memmap_entries > 0 means the table exists.
     let entries = core::ptr::read_volatile(info).memmap_entries;
     if entries > 0 {
+        if entries as usize > MAX_REGIONS {
+            return None;
+        }
         let table = core::ptr::read_volatile(info).memmap_paddr;
-        for i in 0..entries.min(MAX_REGIONS as u32) {
-            let e = (table + i as u64 * core::mem::size_of::<HvmMemmapEntry>() as u64)
-                as *const HvmMemmapEntry;
-            let (start, size, typ) =
-                (core::ptr::read_volatile(e).addr, core::ptr::read_volatile(e).size, core::ptr::read_volatile(e).typ);
-            bi.regions[bi.nr_regions] = MemRegion {
-                start,
-                end: start.saturating_add(size),
-                typ,
-            };
+        if table == 0 || table % 8 != 0 || table >= IDENTITY_LIMIT {
+            return None;
+        }
+        let esize = core::mem::size_of::<HvmMemmapEntry>() as u64;
+        if table.checked_add(esize.checked_mul(entries as u64)?)? > IDENTITY_LIMIT {
+            return None;
+        }
+        for i in 0..entries {
+            let e = (table + i as u64 * esize) as *const HvmMemmapEntry;
+            let (start, size, typ) = (
+                core::ptr::read_volatile(e).addr,
+                core::ptr::read_volatile(e).size,
+                core::ptr::read_volatile(e).typ,
+            );
+            if size == 0 {
+                continue;
+            }
+            let end = start.checked_add(size)?;
+            bi.regions[bi.nr_regions] = MemRegion { start, end, typ };
             bi.nr_regions += 1;
         }
     }

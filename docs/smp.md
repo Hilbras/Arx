@@ -40,7 +40,8 @@ pub struct PerCpu {
 - `init_bsp()` allocates a `PerCpu` and writes it to `IA32_GS_BASE`
   (`MSR 0xC0000101`); `this_cpu()` reads GS base again via `rdmsr`.
 - Per-CPU slots live in a fixed low-memory pool at `0x6000 + n*128`
-  (`size_of::<PerCpu>()` stride, `0x6000..0x6f00`, up to 30 CPUs).
+  (`size_of::<PerCpu>()` stride, `0x6000..0x6f00`, up to 30 CPUs; low memory
+  is RW+NX after `harden::lock_image`).
 - `OFF_KERNEL_RSP`, `OFF_USER_RSP`, `OFF_USER_RIP`, `OFF_USER_RFLAGS`,
   `OFF_USER_R8..R11` are `offset_of!` constants used by the syscall stub's
   `gs:[...]` accesses.
@@ -50,7 +51,8 @@ pub struct PerCpu {
 `bring_up(apic_id, lapic, pml4_paddr, _)`:
 
 1. Copies the embedded `ap_trampoline.bin` to physical `0x8000` (SIPI vector
-   8). The blob is linked at 0x8000 by `build.rs`.
+   8; page is RW+NX in the hardened map), then `harden::set_page_rx(0x8000)`
+   makes it RX for the AP. The blob is linked at 0x8000 by `build.rs`.
 2. Fills a control block at physical `0x5000`:
    - `+0x00` magic `0x4F47_5041` ("APGO")
    - `+0x08` stack top (from heap, 16 KiB)

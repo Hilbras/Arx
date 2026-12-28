@@ -26,6 +26,8 @@ mod spin;
 mod paging;
 mod pic;
 mod preempt;
+mod process;
+mod process_test;
 mod preempt_test;
 mod serial;
 mod smp;

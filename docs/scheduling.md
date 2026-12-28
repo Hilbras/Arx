@@ -25,15 +25,17 @@ pub struct Task {
   running task's slot.
 - `SCHED: Mutex<SchedState>` — one global spinlock.
 
-Custom entry forms used by `ipc.rs` and `ipc::benchmark` are just functions
-wrapped in 0-argument `fn()` items (e.g. `fn w0() { worker(0) }`), because
-tasks are spawned as `fn()`.
+Tasks are spawned from `fn()` items, or with one `u64` argument via
+`spawn_with_arg`/`spawn_with_arg_pml4` (`task_entry_arg`, argument in `r13`;
+used by the process manager).
 
 ## Spawning
 
 - `spawn(f: fn()) -> u64`: uses `paging::current_pml4()`.
 - `spawn_with_pml4(f: fn(), pml4: u64) -> u64`: task switches to this PML4 on
   entry (used by the isolated block driver).
+- `spawn_with_arg(f: fn(u64), arg, pml4)` / `spawn_with_arg_pml4` place the
+  argument in `r13` and return to `task_entry_arg`.
 - `Task::spawn(id, f, pml4)` builds the initial stack image exactly as
   `switch_to` expects:
 
@@ -118,5 +120,7 @@ Preemption is covered in [Preemption](preemption.md).
 - **T8** — two spinner tasks never yield; the LAPIC timer ISR must preempt
   them for both counters to advance.
 - **T9** — AP bring-up verified (`CPUS_ONLINE >= 2`).
+- **T15** — process lifecycle: create user process, run at CPL=3,
+  `SYS_EXIT(42)`, wait/reap verifies the exit code.
 
 See [SMP](smp.md) for why APs do not schedule tasks yet.

@@ -474,7 +474,7 @@ pub fn run_test() {
     unsafe { DEVICE = Some(dev) };
     let driver_pml4 = unsafe {
         crate::page_manager()
-            .clone_current_pml4()
+            .clone_current_pml4_deep()
             .unwrap_or_else(|| crate::test::fail("T13 cannot allocate driver PML4"))
     };
     crate::sched::spawn_with_pml4(driver_main, driver_pml4);

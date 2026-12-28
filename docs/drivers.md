@@ -70,9 +70,10 @@ pub fn wait(id: u64) -> u8;                                     // returns statu
 - After T12 (synchronous checksum round-trip in the core), the device is moved
   into a static `DEVICE` and the driver is spawned with
   `sched::spawn_with_pml4(driver_main, cloned_pml4)`.
-- `clone_current_pml4()` allocates a new PML4 and copies all 512 entries;
-  lower page tables are shared, so the driver sees the same identity map, heap
-  and MMIO while having its own top-level address space.
+- `clone_current_pml4_deep()` deep-clones the PML4 tree: every non-huge
+  page-table level gets private frames, so driver page-table mutations cannot
+  affect the core (data frames stay shared). The driver sees the same identity
+  map, heap and MMIO.
 - `driver_main()` sets `DRIVER_READY`, pops submissions, runs the device
   request, pushes the completion, and yields when idle.
 

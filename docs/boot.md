@@ -46,7 +46,9 @@ boot identity entries covering the kernel and applies section permissions
 
 ## PVH boot info (`src/boot.rs`)
 
-The PVH `hvm_start_info` structure (magic `0x336ec578`) supplies:
+The PVH ABI has no checksum; `boot::parse` validates magic, version ≤ 1,
+identity-map bounds/alignment for the struct and memmap pointer, entry count
+≤ 128, and overflow-free region ranges. It supplies:
 
 - `memmap_paddr` / `memmap_entries` — e820-style memory map
 - `cmdline_paddr`

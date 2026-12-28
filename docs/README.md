@@ -19,7 +19,7 @@ what is implemented versus planned.
 | [Syscalls & User Mode](user-mode.md) | `syscall`/`sysret` ABI, dispatcher, CPL=3 test task |
 | [IPC](ipc.md) | Shared-memory SPSC rings and the IPC benchmark |
 | [Drivers](drivers.md) | Legacy virtio-blk driver, isolated driver task, async block API |
-| [Testing](testing.md) | Self-tests T1–T14, QEMU harness, soak and bench modes |
+| [Testing](testing.md) | Self-tests T1–T15, QEMU harness, soak and bench modes |
 | [Building](building.md) | Toolchain, build/run commands, features, troubleshooting |
 | [Reference](reference.md) | Constants: addresses, ports, MSRs, syscall numbers, tests |
 | [Roadmap](roadmap.md) | Milestone status and next steps |

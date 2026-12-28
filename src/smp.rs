@@ -149,6 +149,7 @@ pub unsafe fn bring_up(apic_id: u8, lapic: &crate::lapic::Lapic, pml4_paddr: u64
     let src = &ap_trampoline_bin as *const u8;
     let src_len = (&ap_trampoline_bin_end as *const u8 as u64) - (src as u64);
     ptr::copy_nonoverlapping(src, TRAMPOLINE_PADDR as *mut u8, src_len as usize);
+    crate::harden::set_page_rx(TRAMPOLINE_PADDR);
 
     // 2. Control block.
     // Per-CPU struct: give this AP id = apic_id; ticks counted per CPU.

@@ -37,7 +37,7 @@ user code (DPL=3, L=1). With `STAR[63:48] = 0x1B`, `sysretq` loads CS = 0x2B
 | 1 | `SYS_WRITE` | `a1=ptr, a2=len` | validates read range, rejects control chars except `\n`/`\r`/`\t`, prints UTF-8, returns `len` |
 | 2 | `SYS_IPC_SEND` | `a1=seq, a2=payload` | pushes a `Msg` onto the kernel ring |
 | 3 | `SYS_IPC_RECV` | `a3=out_ptr` | pops a `Msg` and writes it to the validated writable user pointer |
-| 4 | `SYS_EXIT` | — | terminates the calling task (`kill_current_task`) |
+| 4 | `SYS_EXIT` | `a1=exit_code` | marks the calling process exited with `a1` and kills its task |
 | 5 | `SYS_BENCH` | — | no-op (defined under `feature = "bench"`) |
 | 6 | `SYS_TEST_EXIT` | — | test-only: armed for T11 only; benchmark report if enabled; prints `T11 ... PASS`; `test::ok()` |
 
@@ -74,6 +74,9 @@ faulting.
     compares `edi/esI` to verify user registers survived the syscall stub,
     then `SYS_TEST_EXIT`;
   - bench mode: 2000× `SYS_BENCH` loop then `SYS_TEST_EXIT`.
+- Process manager: `src/process.rs` (`create`/`start`/`exit_current`/`wait`/
+  `reap`) gives each process its own cloned PML4, state and exit code; T15
+  (`process_test.rs`) runs a CPL=3 blob that calls `SYS_EXIT(42)`.
 - `run()` masks the LAPIC timer and disables interrupts before page-table
   work, maps the pages into the cloned user PML4, sets `kernel_rsp` and
   `TSS.RSP0` from `sched::current_stack_top()`, arms `TEST_EXIT_ARMED`,

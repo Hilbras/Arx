@@ -51,9 +51,9 @@ See [Modules](modules.md) for the source/module map.
 8. Parse ACPI (RSDP from PVH) to find the MADT and LAPIC base.
 9. Mask the PIC, install the IDT.
 10. Bring up APs listed as enabled in the MADT.
-11. Run self-tests T1–T14; on success continue into T7–T9 scheduling tests,
-    virtio-blk tests, IPC benchmark, and finally the CPL=3 user task which
-    exits QEMU with `TEST RESULT: PASS` (exit 67).
+11. Run self-tests T1–T15; on success continue into T7–T9 scheduling tests,
+    virtio-blk tests, IPC benchmark, T15 process lifecycle, and finally the
+    CPL=3 T11 user task which exits QEMU with `TEST RESULT: PASS` (exit 67).
 
 With `--features bench` the flow additionally runs benchmarks before exiting.
 With `--features soak` it enters the soak loop instead of the user task.
@@ -63,23 +63,23 @@ With `--features soak` it enters the soak loop instead of the user task.
 | Region | Virtual/physical | Notes |
 |---|---|---|
 | Kernel load | physical `0x100000` | linker script `. = 1M` |
-| Boot identity map | virtual 0..1 GiB = physical 0..1 GiB | 2 MiB huge pages, inherited by the new PML4 |
+| Boot identity map | virtual 0..1 GiB = physical 0..1 GiB | split by harden: W^X per section, low 1 MiB RW+NX, trampoline page RX |
 | Kernel image | identity mapped | `.text` RX, `.rodata` R+NX, `.data/.got/.bss` RW+NX; end at `__bss_end` |
 | Frame bitmap | in `.bss` | `static mut BITMAP: [u64; 65536]` = 512 KiB, covers 16 GiB of frames (capped) |
 | Frame span | e.g. `0x25f000..` | largest usable region above `__bss_end` |
 | Kernel heap | virtual `0x1_0000_0000` (4 GiB), 16 MiB | backed by reserved physical frames |
 | LAPIC window | virtual `0x1_0100_0000` | maps 2 pages of LAPIC MMIO, `NO_CACHE | NO_EXEC` |
-| User test pages | `0x400000` code (RX), `0x401000` stack (RW), `0x403000` msg (RW) | mapped in the cloned user PML4, supervisor kernel mappings shared |
+| User process pages | `0x400000` code (RX), `0x401000` stack (RW), `0x403000` msg (RW) | mapped in a cloned user PML4 per process (T11/T15), kernel mappings supervisor-only |
 | Soak scratch | `0x8000_0000` (32 pages) | mapped/unmapped every soak round |
 | Benchmark fault range | `0x9000_0000` (4096 pages) | demand-fault benchmark |
-| Driver PML4 | heap-allocated frame | clone of the current PML4 with the same shared lower tables |
+| Driver PML4 | heap-allocated pages | deep clone of the PML4 tree (private page tables, shared data frames) |
 
 ## Current limitations (summary)
 
 - One global runqueue protected by a spinlock; APs come online but do not
   schedule tasks (see [SMP](smp.md)).
-- User mode is a single test task with its own cloned user PML4; there is no
-  general process/address-space manager yet.
+- Process manager is minimal (kernel-side create/start/wait/reap; `SYS_EXIT`);
+  no user-side spawn/fork and page-table frames are not reclaimed on reap.
 - Heap is a first-fit free-list, not a slab allocator.
 - No network driver; virtio-blk is legacy PCI I/O port based.
 - `map_page` supports 4 KiB leaves and splits 2 MiB huge pages on demand.

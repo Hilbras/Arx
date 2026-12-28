@@ -85,6 +85,22 @@ pub fn spawn_with_pml4(f: fn(), pml4: u64) -> u64 {
     id
 }
 
+/// Spawn a task taking one u64 argument, on the current PML4.
+pub fn spawn_with_arg(f: fn(u64), arg: u64) -> u64 {
+    spawn_with_arg_pml4(f, arg, crate::paging::current_pml4())
+}
+
+/// Spawn a task taking one u64 argument, with an explicit PML4.
+pub fn spawn_with_arg_pml4(f: fn(u64), arg: u64, pml4: u64) -> u64 {
+    let mut s = SCHED.lock();
+    let id = s.next_id;
+    s.next_id += 1;
+    let t = Task::spawn_arg(id, f, arg, pml4);
+    s.arena.insert(id, t);
+    s.queue.push(id);
+    id
+}
+
 impl Task {
     /// Build a fresh kernel stack matching task_switch.s's saved-register
     /// image, so the first switch_to rets into task_entry with the fn
@@ -117,6 +133,52 @@ impl Task {
             ticks: 0,
         })
     }
+
+    /// Same as `spawn` but carries one argument in r13 for task_entry_arg.
+    fn spawn_arg(id: u64, f: fn(u64), arg: u64, pml4: u64) -> Box<Task> {
+        let mut stack = alloc::vec![0u8; KERNEL_STACK_SIZE].into_boxed_slice();
+        let top = stack.as_mut_ptr() as u64 + KERNEL_STACK_SIZE as u64;
+        let entry = ((top - 8) & !0xF) as *mut u64;
+        unsafe {
+            let slot = |off: u64| ((entry as u64) - off) as *mut u64;
+            slot(48).write_volatile(f as u64); // r12 <- fn ptr
+            slot(40).write_volatile(arg);      // r13 <- argument
+            slot(32).write_volatile(0);        // r14
+            slot(24).write_volatile(0);        // r15
+            slot(16).write_volatile(0);        // rbp
+            slot(8).write_volatile(0);         // rbx
+            entry.write_volatile(task_entry_arg as u64);
+        }
+        Box::new(Task {
+            id,
+            rsp: (entry as u64) - 48,
+            pml4,
+            state: TaskState::Ready,
+            stack,
+            ticks: 0,
+        })
+    }
+}
+
+/// Entry trampoline for tasks with one argument (r13).
+#[unsafe(naked)]
+unsafe extern "C" fn task_entry_arg() -> ! {
+    core::arch::naked_asm!(
+        "push r12",
+        "mov rdi, r12",
+        "mov rsi, r13",
+        "call {run}",
+        "call {finish}",
+        "1: hlt",
+        "jmp 1b",
+        run = sym task_run_arg,
+        finish = sym task_finish_current,
+    );
+}
+
+extern "C" fn task_run_arg(f: fn(u64), arg: u64) {
+    unsafe { asm!("sti", options(nomem, nostack, preserves_flags)) };
+    f(arg);
 }
 
 /// Trampoline: switch_to rets here on a task's first scheduling. R12 holds

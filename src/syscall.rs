@@ -153,8 +153,8 @@ extern "C" fn dispatch(num: u64, a1: u64, a2: u64, a3: u64) -> u64 {
         #[cfg(feature = "bench")]
         SYS_BENCH => 0,
         SYS_EXIT => {
-            // Terminate the calling user task; other tasks keep running.
-            crate::sched::kill_current_task()
+            // Terminate the calling task/process; exit code is in a1.
+            crate::process::exit_current(a1)
         }
         SYS_TEST_EXIT => {
             // Test-only backdoor: only the kernel-armed T11 user task may exit

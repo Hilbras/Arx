@@ -134,6 +134,7 @@ pub fn run() -> ! {
     // M5: shared-memory ring benchmark. Normal boots then verify CPL=3
     // syscall/sysret and exit; soak boots keep running the churn loop.
     crate::ipc::benchmark();
+    crate::process_test::run();
     #[cfg(feature = "bench")]
     crate::bench::run();
     #[cfg(feature = "soak")]
