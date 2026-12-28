@@ -28,6 +28,9 @@ Each vector has a naked stub:
   `DRIVER_FAULTED`, and calls `sched::kill_current_task()`.
 - Otherwise prints a register/exception dump over serial, including CR2/CR3
   and a decoded page-fault cause, then halts.
+- **CPL=3 fault**: if `frame.cs & 3 == 3`, prints `USER EXCEPTION <vec>` (plus
+  CR2 for #PF) and calls `sched::kill_current_task()`; other tasks continue.
+  Requires the TSS RSP0 set before user entry (see [Syscalls & User Mode](user-mode.md)).
 - **T6 hook**: if `EXC_TEST_PENDING` is set, prints `T6 #DE caught by IDT: PASS`
   and jumps into `run_self_tests_resume()` to continue the suite.
 

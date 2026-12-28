@@ -23,6 +23,7 @@ what is implemented versus planned.
 | [Building](building.md) | Toolchain, build/run commands, features, troubleshooting |
 | [Reference](reference.md) | Constants: addresses, ports, MSRs, syscall numbers, tests |
 | [Roadmap](roadmap.md) | Milestone status and next steps |
+| [Security](security.md) | Threat model, hardening, remaining gaps |
 
 ## Related documents in the repository root
 

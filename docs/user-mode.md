@@ -6,14 +6,14 @@ MSR setup in `syscall::init()`:
 
 | MSR | Value | Meaning |
 |---|---|---|
-| `STAR` (`0xC0000081`) | `(0x18 << 48) \| (0x08 << 32)` | syscall target CS=0x08; sysret base CS=0x20 / SS=0x28 |
+| `STAR` (`0xC0000081`) | `(0x1B << 48) \| (0x08 << 32)` | syscall CS=0x08/SS=0x10; sysret CS=0x28|3 / SS=0x20|3 |
 | `LSTAR` (`0xC0000082`) | address of `syscall_entry` | syscall entry point |
 | `SFMASK` (`0xC0000084`) | `(1<<9)\|(1<<8)\|(1<<10)` | clear IF, TF, DF on entry |
 | `EFER` (`0xC0000080`) | LSB (SCE) set | enable `syscall`/`sysret` |
 
-GDT user descriptors (from `boot.s`): `0x20` = user code (DPL=3, L=1),
-`0x28` = user data (DPL=3). With `STAR[63:48] = 0x18`, `sysretq` uses
-CS = 0x18+8 = 0x20 and SS = 0x18+16 = 0x28.
+GDT user descriptors (`src/gdt.rs`): `0x20` = user data (DPL=3), `0x28` =
+user code (DPL=3, L=1). With `STAR[63:48] = 0x1B`, `sysretq` loads CS = 0x2B
+(index 0x28, user code) and SS = 0x23 (index 0x20, user data) at CPL=3.
 
 ## `syscall_entry` (naked)
 
@@ -39,33 +39,44 @@ CS = 0x18+8 = 0x20 and SS = 0x18+16 = 0x28.
 | 3 | `SYS_IPC_RECV` | `a3=out_ptr` | pops a `Msg` and writes it to the validated user pointer |
 | 4 | `SYS_EXIT` | — | returns 0 |
 | 5 | `SYS_BENCH` | — | no-op (defined under `feature = "bench"`) |
-| 6 | `SYS_TEST_EXIT` | — | benchmark syscall report if enabled; prints `T11 ... PASS`; `test::ok()` |
+| 6 | `SYS_TEST_EXIT` | — | test-only: armed for T11 only; benchmark report if enabled; prints `T11 ... PASS`; `test::ok()` |
 
 Errors return `u64::MAX` (`SYSCALL_ERR`). Unknown numbers also return
 `SYSCALL_ERR`.
 
-User-pointer validation (`user_test::is_valid_user_range`) accepts only a
-range fully inside one of the three mapped CPL=3 pages and at most one page
-long.
+User-pointer validation accepts only ranges fully inside one mapped CPL=3
+page, at most one page long: `is_valid_user_read_range` allows code/stack/msg
+(`SYS_WRITE`), and `is_valid_user_write_range` allows stack/msg only
+(`SYS_IPC_RECV`) — the code page is read-only.
+
+## Kernel entries from CPL=3
+
+`src/gdt.rs` installs a 64-bit TSS at selector `0x30`; `user_test::run()` sets
+`TSS.RSP0` to the current kernel stack top before `jump_to_user`. A CPL=3
+fault therefore switches to the kernel stack and `exc_dispatch` detects
+`frame.cs & 3 == 3`, prints a `USER EXCEPTION` line, and calls
+`sched::kill_current_task()` — the kernel keeps running instead of triple
+faulting.
 
 ## User test task (T11)
 
 `src/user_test.rs`:
 
 - One shared PML4; maps:
-  - `USER_CODE = 0x400000` — `PRESENT | USER | WRITABLE` (copied into, then
-    executed)
+  - `USER_CODE = 0x400000` — `PRESENT | USER` (RX only; blob copied to the
+    frame through the identity map before mapping)
   - `USER_STACK = 0x401000` — `PRESENT | USER | WRITABLE | NO_EXEC`,
     `USER_STACK_TOP = 0x402000`
-  - `USER_MSG = 0x403000` — data page ("hello")
+  - `USER_MSG = 0x403000` — RW, NX ("hello")
 - Code is a hand-assembled byte blob:
   - normal mode: `mov eax,1; mov edi,0x403000; mov esi,5; syscall`, then
     compares `edi/esI` to verify user registers survived the syscall stub,
     then `SYS_TEST_EXIT`;
   - bench mode: 2000× `SYS_BENCH` loop then `SYS_TEST_EXIT`.
 - `run()` masks the LAPIC timer and disables interrupts before page-table
-  work, maps the pages, copies the blob and message, sets `kernel_rsp` from
+  work, maps the pages, sets `kernel_rsp` and `TSS.RSP0` from
   `sched::current_stack_top()`, reloads `CR3` (so U/S parent updates take
-  effect), and calls `jump_to_user(USER_CODE, USER_STACK_TOP, 0x202)`.
+  effect), arms `TEST_EXIT_ARMED`, and calls
+  `jump_to_user(USER_CODE, USER_STACK_TOP, 0x202)`.
 
 Because T11 exits QEMU (`test::ok()`), it is the final step of a normal boot.

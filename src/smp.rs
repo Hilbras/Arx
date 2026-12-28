@@ -177,12 +177,20 @@ pub unsafe fn bring_up(apic_id: u8, lapic: &crate::lapic::Lapic, pml4_paddr: u64
     ptr::read_volatile(block.add(OFF_DONE / 8)) != 0
 }
 
+const PERCPU_POOL_START: u64 = 0x6000;
+const PERCPU_POOL_END: u64 = 0x6f00;
+const PERCPU_SLOT: u64 = core::mem::size_of::<PerCpu>() as u64;
+const PERCPU_MAX: u64 = (PERCPU_POOL_END - PERCPU_POOL_START) / PERCPU_SLOT;
+
 /// Per-CPU structs live in low memory (below the trampoline) — a small fixed
-/// pool at 0x6000..0x6f00, one 64-byte slot per possible CPU.
+/// pool at 0x6000..0x6f00, one `size_of::<PerCpu>()`-byte slot per CPU.
 pub unsafe fn alloc_percpu(id: u64) -> u64 {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let n = NEXT.fetch_add(1, Ordering::SeqCst) as u64;
-    let addr = 0x6000 + n * 64;
+    if n >= PERCPU_MAX {
+        crate::test::fail("too many CPUs for PerCpu pool");
+    }
+    let addr = PERCPU_POOL_START + n * PERCPU_SLOT;
     ptr::write_volatile(addr as *mut PerCpu, PerCpu {
         cpu_id: id as u32,
         ticks: 0,

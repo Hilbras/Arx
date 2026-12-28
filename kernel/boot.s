@@ -124,8 +124,8 @@ gdt64_start:
     .quad 0x00AF9A000000FFFF        /* code: base 0, limit 4G, access 0x9A, G=1 L=1 D=0 */
     .quad 0x00CF92000000FFFF        /* data: base 0, limit 4G, access 0x92, G=1 D=1 */
     .quad 0x00AF9A000000FFFF        /* 0x18: 64-bit code alias (IDT gates use this) */
-    .quad 0x00AFFA000000FFFF        /* 0x20: user code (DPL=3, L=1), sysret CS */
-    .quad 0x00CDF2000000FFFF        /* 0x28: user data (DPL=3), sysret SS */
+    .quad 0x00CDF2000000FFFF        /* 0x20: user data (DPL=3), sysret SS */
+    .quad 0x00AFFA000000FFFF        /* 0x28: user code (DPL=3, L=1), sysret CS */
 gdt64_end:
 .global gdt64_end
 

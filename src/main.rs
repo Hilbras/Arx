@@ -13,6 +13,7 @@ extern crate alloc;
 mod acpi;
 mod boot;
 mod frame;
+mod gdt;
 mod heap;
 mod idt;
 mod ipc;
@@ -94,6 +95,7 @@ extern "C" {
 #[no_mangle]
 pub extern "C" fn kernel_main(boot_info_paddr: u64) -> ! {
     unsafe { serial::init() };
+    unsafe { gdt::init() };
     kprintln!("\nHilbras Arx kernel: M2 memory management");
 
     // 1. Parse the PVH boot info (identity map makes its physical address valid).

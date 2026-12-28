@@ -7,6 +7,7 @@
 | `main.rs` | Entry `kernel_main`, boot sequence, global handles, self-test driver, panic handler |
 | `boot.rs` | Parse PVH `hvm_start_info` (memory map, RSDP) |
 | `frame.rs` | 4 KiB physical frame bitmap allocator |
+| `gdt.rs` | Rust GDT rebuild + 64-bit TSS + `set_rsp0` |
 | `paging.rs` | Page tables: `PFlags`, `PageTable`, `PageManager` (map/unmap/translate, PML4 clone) |
 | `heap.rs` | Kernel heap (`KernelHeap`, `GlobalAlloc`) |
 | `memops.rs` | Freestanding `memset`/`memcpy`/`memmove`/`memcmp`/`strlen` |

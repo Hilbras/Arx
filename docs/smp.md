@@ -37,8 +37,8 @@ pub struct PerCpu {
 
 - `init_bsp()` allocates a `PerCpu` and writes it to `IA32_GS_BASE`
   (`MSR 0xC0000101`); `this_cpu()` reads GS base again via `rdmsr`.
-- Per-CPU slots live in a fixed low-memory pool at `0x6000 + n*64` (one
-  64-byte slot per CPU, up to the trampoline area).
+- Per-CPU slots live in a fixed low-memory pool at `0x6000 + n*128`
+  (`size_of::<PerCpu>()` stride, `0x6000..0x6f00`, up to 30 CPUs).
 - `OFF_KERNEL_RSP`, `OFF_USER_RSP`, `OFF_USER_RIP`, `OFF_USER_RFLAGS`,
   `OFF_USER_R8..R11` are `offset_of!` constants used by the syscall stub's
   `gs:[...]` accesses.

@@ -39,11 +39,11 @@ unsafe fn wrmsr(msr: u32, value: u64) {
     );
 }
 
-/// STAR: syscall CS=0x08/SS=0x10; sysret CS=0x20/SS=0x28 (user descriptors in
-/// boot.s GDT). LSTAR is the entry stub; SFMASK clears IF/TF/DF on entry so
-/// user-controlled flags cannot single-step or reverse string ops in kernel.
+/// STAR: syscall CS=0x08/SS=0x10; sysret CS=0x28|3 (0x2b) / SS=0x20|3 (0x23).
+/// LSTAR is the entry stub; SFMASK clears IF/TF/DF on entry so user-controlled
+/// flags cannot single-step or reverse string ops in kernel.
 pub unsafe fn init() {
-    wrmsr(MSR_STAR, (0x18u64 << 48) | (0x08u64 << 32));
+    wrmsr(MSR_STAR, (0x1Bu64 << 48) | (0x08u64 << 32));
     wrmsr(MSR_LSTAR, syscall_entry as *const () as u64);
     wrmsr(MSR_SFMASK, (1 << 9) | (1 << 8) | (1 << 10));
     wrmsr(MSR_EFER, rdmsr(MSR_EFER) | 1); // SCE
@@ -105,7 +105,7 @@ unsafe extern "C" fn syscall_entry() -> ! {
 extern "C" fn dispatch(num: u64, a1: u64, a2: u64, a3: u64) -> u64 {
     match num {
         SYS_WRITE => {
-            if !crate::user_test::is_valid_user_range(a1, a2) {
+            if !crate::user_test::is_valid_user_read_range(a1, a2) {
                 return SYSCALL_ERR;
             }
             let bytes = unsafe { core::slice::from_raw_parts(a1 as *const u8, a2 as usize) };
@@ -125,7 +125,7 @@ extern "C" fn dispatch(num: u64, a1: u64, a2: u64, a3: u64) -> u64 {
             // byte blob stays unchanged; no extra CPL3 test is added here.
             let out = a3;
             let len = core::mem::size_of::<crate::ipc::Msg>() as u64;
-            if !crate::user_test::is_valid_user_range(out, len) {
+            if !crate::user_test::is_valid_user_write_range(out, len) {
                 return SYSCALL_ERR;
             }
             match crate::ipc::recv_from_user() {
@@ -143,6 +143,11 @@ extern "C" fn dispatch(num: u64, a1: u64, a2: u64, a3: u64) -> u64 {
             0
         }
         SYS_TEST_EXIT => {
+            // Test-only backdoor: only the kernel-armed T11 user task may exit
+            // the harness; any other CPL=3 caller gets an error.
+            if !crate::user_test::test_exit_armed() {
+                return SYSCALL_ERR;
+            }
             #[cfg(feature = "bench")]
             crate::bench::report_syscall();
             crate::kprintln!("T11 user-mode syscall round-trip: PASS");

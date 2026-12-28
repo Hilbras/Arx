@@ -22,16 +22,21 @@ The Multiboot2 header in `main.rs` is kept for GRUB compatibility.
 9. Set `RSP = stack_top` (16 KiB stack in `.bss`).
 10. Call `kernel_main(boot_info_paddr)` with the saved boot-info pointer.
 
-The GDT (`boot.s`) defines six entries:
+The GDT (`boot.s`, rebuilt with a TSS by `src/gdt.rs`) defines:
 
 | Selector | Use |
 |---|---|
 | `0x00` | null |
 | `0x08` | 64-bit kernel code (L=1) |
 | `0x10` | 64-bit kernel data |
-| `0x18` | 64-bit code alias (IDT gates use this selector) |
-| `0x20` | user code (DPL=3, L=1) — `sysret` CS |
-| `0x28` | user data (DPL=3) — `sysret` SS |
+| `0x18` | 64-bit code alias |
+| `0x20` | user data (DPL=3) — `sysret` SS |
+| `0x28` | user code (DPL=3, L=1) — `sysret` CS |
+| `0x30` | 16-byte 64-bit TSS descriptor |
+
+`gdt::init()` runs at the start of `kernel_main` (after serial init): it
+installs the same selectors plus the TSS, sets `iomap_base = 104` (no I/O
+bitmap, so CPL=3 `in`/`out` faults), and loads `TR` with `ltr 0x30`.
 
 ## PVH boot info (`src/boot.rs`)
 

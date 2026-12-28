@@ -18,7 +18,7 @@ QEMU exit code 133). `run-tests.sh` asserts exit code 67.
 | T8 | `preempt_test.rs` | timer preemption: two non-yielding spinners both advance |
 | T9 | `preempt_test.rs` | `CPUS_ONLINE >= 2` after AP bring-up |
 | T10 | `ipc.rs` | 20,000 SPSC ring round-trips, payload integrity, timing < 100 µs |
-| T11 | `user_test.rs`, `syscall.rs` | CPL=3 task does `SYS_WRITE`, checks register preservation, exits via `SYS_TEST_EXIT` |
+| T11 | `user_test.rs`, `syscall.rs` | CPL=3 RX code page, does `SYS_WRITE`, checks register preservation, exits via armed `SYS_TEST_EXIT` |
 | T12 | `virtio_blk.rs` | PCI probe, device init, synchronous write/read checksum round-trip |
 | T13 | `virtio_blk.rs` | isolated driver task + async `submit`/`wait` completion ring |
 | T14 | `virtio_blk.rs`, `idt.rs` | injected `#PF` in driver task is contained; core survives |

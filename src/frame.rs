@@ -47,9 +47,12 @@ impl FrameAlloc {
             return None;
         }
         let total = ((end - start) / FRAME_SIZE) as usize;
-        // Reserve room for the bitmap at the front of the span.
+        // Reserve room for the bitmap at the front of the span, and never
+        // exceed what the bitmap bytes can index (1 bit per frame). Without
+        // this cap >16 GiB RAM would write past the 512 KiB bitmap in .bss.
         let bitmap_frames = (bitmap_bytes + FRAME_SIZE as usize - 1) / FRAME_SIZE as usize;
-        let nframes = total.saturating_sub(bitmap_frames);
+        let max_frames = bitmap_bytes.saturating_mul(8);
+        let nframes = total.saturating_sub(bitmap_frames).min(max_frames);
         if nframes == 0 {
             return None;
         }

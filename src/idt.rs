@@ -207,6 +207,18 @@ extern "C" fn exc_dispatch(frame: &InterruptFrame, vector: u64, error: u64) {
         crate::sched::kill_current_task();
     }
 
+    // CPL=3 fault: contain it by killing the user task (TSS.RSP0 supplied the
+    // kernel stack). The kernel keeps running for other tasks.
+    if frame.cs & 3 == 3 {
+        crate::kprintln!("\n=== USER EXCEPTION {} === rip={:#018x}", vector, frame.rip);
+        if vector == 14 {
+            let cr2: u64;
+            unsafe { asm!("mov {}, cr2", out(reg) cr2, options(nostack)); }
+            crate::kprintln!("user page-fault addr (CR2) = {:#018x}", cr2);
+        }
+        crate::sched::kill_current_task();
+    }
+
     crate::kprintln!("\n=== CPU EXCEPTION {} ===", vector);
     crate::kprintln!("rip={:#018x} cs={:#x} rflags={:#x}", frame.rip, frame.cs, frame.rflags);
     crate::kprintln!("rsp={:#018x} ss={:#x}", frame.rsp, frame.ss);

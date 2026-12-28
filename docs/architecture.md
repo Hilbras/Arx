@@ -38,7 +38,7 @@ See [Modules](modules.md) for the source/module map.
 
 `kernel_main(hvm_start_info_paddr)` in `src/main.rs` performs, in order:
 
-1. Initialise COM1 and print the banner.
+1. Initialise COM1, install the kernel GDT + TSS (`gdt::init`), print the banner.
 2. Parse the PVH boot info (`boot::parse`), print usable RAM regions.
 3. Choose the frame span above `__bss_end`, initialise the bitmap allocator.
 4. Reserve and zero the 16 MiB heap backing frames.
@@ -81,3 +81,4 @@ With `--features soak` it enters the soak loop instead of the user task.
 - Heap is a first-fit free-list, not a slab allocator.
 - No network driver; virtio-blk is legacy PCI I/O port based.
 - `map_page` supports 4 KiB leaves and splits 2 MiB huge pages on demand.
+- Security hardening and remaining gaps: see [Security](security.md).

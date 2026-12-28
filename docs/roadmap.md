@@ -47,9 +47,16 @@ Pending evidence:
 7. **Hardware boot** — Limine/UEFI image for bare metal.
 8. **RISC-V port** — planned after x86_64.
 
+## Security
+
+- 2026-12-29 self-audit hardened GDT/TSS (CPL=3 fault containment), W^X user
+  code page, read/write syscall pointer checks, and gated `SYS_TEST_EXIT`; see
+  [Security](security.md).
+
 ## Known gaps / limits (honest list)
 
 - One global scheduler queue; APs halt after bring-up and do not execute tasks.
+- No SMEP/SMAP; kernel identity map is still RWX; user task shares kernel PML4.
 - User mode is a single test task sharing the kernel PML4.
 - Heap is first-fit with boundary tags; fragmentation under long churn is a
   known risk.

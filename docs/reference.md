@@ -14,7 +14,7 @@ Quick-reference values collected from the source.
 | LAPIC virtual window | `0x1_0100_0000` (2 pages) | `lapic.rs` |
 | AP trampoline physical | `0x8000` (SIPI vector 8) | `build.rs`, `smp.rs` |
 | AP control block physical | `0x5000` | `smp.rs` |
-| Per-CPU slots physical | `0x6000 + 64*n` | `smp.rs` |
+| Per-CPU slots physical | `0x6000 + n*sizeof(PerCpu)` (128 B) | `smp.rs` |
 | User code / stack / msg | `0x400000` / `0x401000` / `0x403000` | `user_test.rs` |
 | User stack top | `0x402000` | `user_test.rs` |
 | T2 test mapping | `0x8000_0000` | `main.rs` |
@@ -40,7 +40,7 @@ Quick-reference values collected from the source.
 |---|---:|---|
 | `IA32_APIC_BASE` | `0x1B` | LAPIC physical base (mask `0xFFFF_F000`) |
 | `EFER` | `0xC000_0080` | LME bit 8, NXE bit 11, SCE bit 0 |
-| `STAR` | `0xC000_0081` | syscall/sysret selectors |
+| `STAR` | `0xC000_0081` | syscall CS=0x08/SS=0x10; sysret CS=0x2b/SS=0x23 |
 | `LSTAR` | `0xC000_0082` | syscall entry |
 | `SFMASK` | `0xC000_0084` | flags cleared on syscall entry |
 | `IA32_GS_BASE` | `0xC000_0101` | per-CPU struct pointer |
@@ -81,9 +81,10 @@ Return value `u64::MAX` signals an error.
 | `0x00` | null |
 | `0x08` | 64-bit kernel code |
 | `0x10` | 64-bit kernel data |
-| `0x18` | 64-bit code alias (IDT) |
-| `0x20` | user code (DPL=3) |
-| `0x28` | user data (DPL=3) |
+| `0x18` | 64-bit code alias |
+| `0x20` | user data (DPL=3) — `sysret` SS |
+| `0x28` | user code (DPL=3, L=1) — `sysret` CS |
+| `0x30` | 64-bit TSS descriptor (loaded with `ltr`) |
 
 ## Constants
 

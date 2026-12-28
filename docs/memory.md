@@ -11,8 +11,9 @@ rules required by LLVM codegen.
   covering up to 2 GiB of frames).
 - `choose_span(bi, kernel_end, bitmap_bytes)` picks the **largest usable
   region** from the PVH memory map, clips its start up to `kernel_end`
-  (`__bss_end`), rounds to 4 KiB, and reserves enough leading frames for the
-  bitmap.
+  (`__bss_end`), rounds to 4 KiB, reserves leading frames for the bitmap, and
+  caps `nframes` at `bitmap_bytes * 8` (512 KiB bitmap → 16 GiB max) so large
+  RAM cannot overflow the bitmap in `.bss`.
 - `alloc_frame()`: first-fit from a `next_free` hint, wraps once to catch
   freed low frames; marks the bit and advances the hint.
 - `free_frame(paddr)`: clears the bit, rejects out-of-range or misaligned or
