@@ -1,0 +1,5 @@
+/target/
+/.tools/
+/.omnicode/
+*.deb
+*.log

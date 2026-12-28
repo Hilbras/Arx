@@ -1,0 +1,17 @@
+[package]
+name = "arx-kernel"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+soak = []
+bench = []
+
+# Bare-metal kernel: no standard library, custom linking handled by build.rs.
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+lto = true
+codegen-units = 1
