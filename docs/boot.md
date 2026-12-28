@@ -38,6 +38,12 @@ The GDT (`boot.s`, rebuilt with a TSS by `src/gdt.rs`) defines:
 installs the same selectors plus the TSS, sets `iomap_base = 104` (no I/O
 bitmap, so CPL=3 `in`/`out` faults), and loads `TR` with `ltr 0x30`.
 
+After `PM` receives its own PML4, `harden::lock_image()` splits the 2 MiB
+boot identity entries covering the kernel and applies section permissions
+(see [Memory](memory.md) and [Security](security.md)); linker symbols
+`__text_start/__text_end`, `__rodata_start/__rodata_end`,
+`__data_start/__data_end`, `__bss_start/__bss_end` bound the sections.
+
 ## PVH boot info (`src/boot.rs`)
 
 The PVH `hvm_start_info` structure (magic `0x336ec578`) supplies:

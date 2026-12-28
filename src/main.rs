@@ -12,8 +12,10 @@ extern crate alloc;
 
 mod acpi;
 mod boot;
+mod cpu;
 mod frame;
 mod gdt;
+mod harden;
 mod heap;
 mod idt;
 mod ipc;
@@ -96,6 +98,7 @@ extern "C" {
 pub extern "C" fn kernel_main(boot_info_paddr: u64) -> ! {
     unsafe { serial::init() };
     unsafe { gdt::init() };
+    cpu::init();
     kprintln!("\nHilbras Arx kernel: M2 memory management");
 
     // 1. Parse the PVH boot info (identity map makes its physical address valid).
@@ -113,7 +116,7 @@ pub extern "C" fn kernel_main(boot_info_paddr: u64) -> ! {
 
     // 2. Frame allocator over the largest usable region above the kernel image.
     // The bitmap lives in .bss (kernel image memory, reserved by construction):
-    // 512 KiB covers 2 GiB of frames.
+    // 512 KiB = 4 Mi frame bits (16 GiB of 4 KiB frames); choose_span caps to it.
     const BITMAP_WORDS: usize = 1024 * 64;
     static mut BITMAP: [u64; BITMAP_WORDS] = [0; BITMAP_WORDS];
     let bitmap_bytes = core::mem::size_of::<[u64; BITMAP_WORDS]>();
@@ -158,6 +161,7 @@ pub extern "C" fn kernel_main(boot_info_paddr: u64) -> ! {
     pm.switch_to();
     kprintln!("CR3 now = {:#x}", pm.pml4_paddr);
     set_page_manager(&mut pm);
+    unsafe { harden::lock_image(&pm, fa) };
     smp::BSP_PML4.store(pm.pml4_paddr as u32, Ordering::SeqCst);
     unsafe {
         user_test::setup(&mut pm, &mut *fa);

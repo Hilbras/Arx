@@ -6,9 +6,11 @@ increment an online counter, and halt. All scheduling remains on the BSP.
 ## ACPI discovery (`src/acpi.rs`)
 
 - The PVH boot info supplies the RSDP physical address.
-- `find_madt(rsdp_paddr)` validates the `"RSD PTR "` signature, prefers the
-  XSDT (revision ≥ 2), falls back to the RSDT, and scans for an `"APIC"`
-  (MADT) table.
+- `find_madt(rsdp_paddr)` validates the `"RSD PTR "` signature and checksum
+  (extended checksum for ACPI 2.0+), prefers the XSDT (revision ≥ 2), falls
+  back to the RSDT, and scans for an `"APIC"` (MADT) table. Every candidate
+  table's length (36..1 MiB) and checksum are validated; MADT entries are
+  bounded by the table length.
 - `parse_madt` reads the local APIC base and walks variable-length entries:
   - type 0 (`MADT_LAPIC`, ≥ 8 bytes): `acpi_uid`, `apic_id`, flags
     (`ENABLED` bit 0 or `ONLINE_CAPABLE` bit 1 → enabled);

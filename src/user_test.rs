@@ -97,8 +97,8 @@ unsafe fn alloc_frame() -> u64 {
     (*FRAMES).alloc_frame().unwrap_or_else(|| crate::test::fail("T11 frame alloc failed"))
 }
 
-unsafe fn map_at(vaddr: u64, paddr: u64, flags: PFlags) {
-    if (*PM).map_page(vaddr, paddr, flags).is_none() {
+unsafe fn map_at(pm: &mut PageManager, vaddr: u64, paddr: u64, flags: PFlags) {
+    if pm.map_page(vaddr, paddr, flags).is_none() {
         crate::test::fail("T11 map_page failed");
     }
 }
@@ -114,14 +114,22 @@ pub unsafe fn run() -> ! {
     }
     core::arch::asm!("cli", options(nostack));
 
+    // User task gets its own PML4 (kernel mappings shared supervisor-only) so
+    // user mappings never mutate the kernel's shared page tables.
+    let user_pml4 = (*PM)
+        .clone_pml4_for_user()
+        .unwrap_or_else(|| crate::test::fail("T11 clone user PML4 failed"));
+    let mut upm = PageManager::from_pml4(user_pml4, FRAMES);
+
     // Code page: copy the blob through the identity map, then map it RX-only
     // (PRESENT|USER, no WRITABLE, no NX) for the user task.
     let code = alloc_frame();
     ptr::copy_nonoverlapping(USER_BYTES.as_ptr(), code as *mut u8, USER_BYTES.len());
-    map_at(USER_CODE, code, PFlags::PRESENT | PFlags::USER);
+    map_at(&mut upm, USER_CODE, code, PFlags::PRESENT | PFlags::USER);
 
     let stack = alloc_frame();
     map_at(
+        &mut upm,
         USER_STACK,
         stack,
         PFlags::PRESENT | PFlags::USER | PFlags::WRITABLE | PFlags::NO_EXEC,
@@ -130,6 +138,7 @@ pub unsafe fn run() -> ! {
     let msg = alloc_frame();
     ptr::copy_nonoverlapping(b"hello".as_ptr(), msg as *mut u8, 5);
     map_at(
+        &mut upm,
         USER_MSG,
         msg,
         PFlags::PRESENT | PFlags::USER | PFlags::WRITABLE | PFlags::NO_EXEC,
@@ -139,12 +148,9 @@ pub unsafe fn run() -> ! {
     crate::smp::set_kernel_rsp(top);
     crate::gdt::set_rsp0(top);
 
-    // Reload CR3 so the parent-table U/S changes from map_page take effect.
-    let cr3: u64;
-    core::arch::asm!("mov {}, cr3", out(reg) cr3, options(nostack));
-    core::arch::asm!("mov cr3, {}", in(reg) cr3, options(nostack));
-
     TEST_EXIT_ARMED.store(true, Ordering::SeqCst);
+    // Activate the user PML4 (it contains the kernel mappings).
+    upm.switch_to();
     #[cfg(feature = "bench")]
     crate::bench::mark_syscall_start();
     crate::syscall::jump_to_user(USER_CODE, USER_STACK_TOP, 0x202)

@@ -38,11 +38,13 @@ See [Modules](modules.md) for the source/module map.
 
 `kernel_main(hvm_start_info_paddr)` in `src/main.rs` performs, in order:
 
-1. Initialise COM1, install the kernel GDT + TSS (`gdt::init`), print the banner.
+1. Initialise COM1, install the kernel GDT + TSS (`gdt::init`), enable
+   SMEP/SMAP when supported (`cpu::init`), print the banner.
 2. Parse the PVH boot info (`boot::parse`), print usable RAM regions.
 3. Choose the frame span above `__bss_end`, initialise the bitmap allocator.
 4. Reserve and zero the 16 MiB heap backing frames.
-5. Allocate a new PML4, copy the boot identity map entry, switch CR3.
+5. Allocate a new PML4, copy the boot identity map entry, switch CR3, then
+   lock down kernel image permissions (`harden::lock_image`: W^X).
 6. Initialise per-CPU state (BSP), allocate the per-CPU slot, install
    `syscall` MSRs.
 7. Map the heap at 4 GiB, initialise `KERNEL_HEAP`.
@@ -62,12 +64,12 @@ With `--features soak` it enters the soak loop instead of the user task.
 |---|---|---|
 | Kernel load | physical `0x100000` | linker script `. = 1M` |
 | Boot identity map | virtual 0..1 GiB = physical 0..1 GiB | 2 MiB huge pages, inherited by the new PML4 |
-| Kernel image | identity mapped | `.text`, `.rodata`, `.data`, `.bss`; end at `__bss_end` |
-| Frame bitmap | in `.bss` | `static mut BITMAP: [u64; 65536]` = 512 KiB, covers 2 GiB of frames |
+| Kernel image | identity mapped | `.text` RX, `.rodata` R+NX, `.data/.got/.bss` RW+NX; end at `__bss_end` |
+| Frame bitmap | in `.bss` | `static mut BITMAP: [u64; 65536]` = 512 KiB, covers 16 GiB of frames (capped) |
 | Frame span | e.g. `0x25f000..` | largest usable region above `__bss_end` |
 | Kernel heap | virtual `0x1_0000_0000` (4 GiB), 16 MiB | backed by reserved physical frames |
 | LAPIC window | virtual `0x1_0100_0000` | maps 2 pages of LAPIC MMIO, `NO_CACHE | NO_EXEC` |
-| User test pages | `0x400000` code, `0x401000` stack, `0x403000` msg | mapped with `USER` in the shared PML4 |
+| User test pages | `0x400000` code (RX), `0x401000` stack (RW), `0x403000` msg (RW) | mapped in the cloned user PML4, supervisor kernel mappings shared |
 | Soak scratch | `0x8000_0000` (32 pages) | mapped/unmapped every soak round |
 | Benchmark fault range | `0x9000_0000` (4096 pages) | demand-fault benchmark |
 | Driver PML4 | heap-allocated frame | clone of the current PML4 with the same shared lower tables |
@@ -76,8 +78,8 @@ With `--features soak` it enters the soak loop instead of the user task.
 
 - One global runqueue protected by a spinlock; APs come online but do not
   schedule tasks (see [SMP](smp.md)).
-- User mode is a mapped test task in the shared PML4, not a per-process
-  address space.
+- User mode is a single test task with its own cloned user PML4; there is no
+  general process/address-space manager yet.
 - Heap is a first-fit free-list, not a slab allocator.
 - No network driver; virtio-blk is legacy PCI I/O port based.
 - `map_page` supports 4 KiB leaves and splits 2 MiB huge pages on demand.

@@ -49,15 +49,17 @@ Pending evidence:
 
 ## Security
 
-- 2026-12-29 self-audit hardened GDT/TSS (CPL=3 fault containment), W^X user
-  code page, read/write syscall pointer checks, and gated `SYS_TEST_EXIT`; see
-  [Security](security.md).
+- 2026-12-29 self-audit hardened GDT/TSS (CPL=3 fault containment), user and
+  kernel image W^X, SMEP/SMAP (when CPU supports), isolated user PML4,
+  read/write syscall pointer checks, gated `SYS_TEST_EXIT`, ACPI checksum
+  validation; see [Security](security.md).
 
 ## Known gaps / limits (honest list)
 
 - One global scheduler queue; APs halt after bring-up and do not execute tasks.
-- No SMEP/SMAP; kernel identity map is still RWX; user task shares kernel PML4.
-- User mode is a single test task sharing the kernel PML4.
+- No general process model; driver PML4 shares lower page tables; low 1 MiB
+  identity map stays RWX for the AP trampoline.
+- User mode is a single test task (with its own cloned user PML4).
 - Heap is first-fit with boundary tags; fragmentation under long churn is a
   known risk.
 - No network driver; block driver is legacy PCI I/O polling.

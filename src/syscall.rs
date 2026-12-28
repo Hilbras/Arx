@@ -108,11 +108,22 @@ extern "C" fn dispatch(num: u64, a1: u64, a2: u64, a3: u64) -> u64 {
             if !crate::user_test::is_valid_user_read_range(a1, a2) {
                 return SYSCALL_ERR;
             }
+            unsafe { crate::cpu::stac() };
             let bytes = unsafe { core::slice::from_raw_parts(a1 as *const u8, a2 as usize) };
+            let mut ok = true;
             if let Ok(s) = core::str::from_utf8(bytes) {
-                crate::kprintln!("{}", s);
+                for ch in s.chars() {
+                    if ch.is_control() && ch != '\n' && ch != '\r' && ch != '\t' {
+                        ok = false;
+                        break;
+                    }
+                }
+                if ok {
+                    crate::kprintln!("{}", s);
+                }
             }
-            a2
+            unsafe { crate::cpu::clac() };
+            if ok { a2 } else { SYSCALL_ERR }
         }
         SYS_IPC_SEND => {
             let msg = crate::ipc::Msg { seq: a1, payload: a2 };
@@ -128,19 +139,22 @@ extern "C" fn dispatch(num: u64, a1: u64, a2: u64, a3: u64) -> u64 {
             if !crate::user_test::is_valid_user_write_range(out, len) {
                 return SYSCALL_ERR;
             }
-            match crate::ipc::recv_from_user() {
+            unsafe { crate::cpu::stac() };
+            let r = match crate::ipc::recv_from_user() {
                 Some(msg) => {
                     unsafe { core::ptr::write_unaligned(out as *mut crate::ipc::Msg, msg) };
                     0
                 }
                 None => SYSCALL_ERR,
-            }
+            };
+            unsafe { crate::cpu::clac() };
+            r
         }
         #[cfg(feature = "bench")]
         SYS_BENCH => 0,
         SYS_EXIT => {
-            // Real process exit for user tasks. No test-side effects here.
-            0
+            // Terminate the calling user task; other tasks keep running.
+            crate::sched::kill_current_task()
         }
         SYS_TEST_EXIT => {
             // Test-only backdoor: only the kernel-armed T11 user task may exit

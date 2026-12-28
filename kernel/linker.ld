@@ -19,19 +19,24 @@ SECTIONS
 
     .text ALIGN(4K) : ALIGN(4K)
     {
+        __text_start = .;
         KEEP(*(.multiboot_header))/* MB2 magic must be within the first 32 KiB, 8-aligned. */
         *(.text)
         *(.text.*)
+        __text_end = .;
     } :text
 
     .rodata ALIGN(4K) : ALIGN(4K)
     {
+        __rodata_start = .;
         *(.rodata)
         *(.rodata.*)
+        __rodata_end = .;
     } :text
 
     .data ALIGN(4K) : ALIGN(4K)
     {
+        __data_start = .;
         *(.data)
         *(.data.*)
     } :data
@@ -42,6 +47,7 @@ SECTIONS
     .got ALIGN(8) :
     {
         *(.got)
+        __data_end = .;
     } :data
 
     .bss ALIGN(4K) : ALIGN(4K)

@@ -101,13 +101,52 @@ pub struct MadtInfo {
     pub ioapic_base: Option<u64>,
 }
 
-/// Walk RSDP → RSDT/XSDT → MADT. Returns None if the structures are missing
-/// or signatures don't validate (checksums are verified for the MADT only —
-/// full-chain checksums are overkill for QEMU, where tables are consistent).
-pub unsafe fn find_madt(rsdp_paddr: u64) -> Option<MadtInfo> {
-    let rsdp = rsdp_paddr as *const Rsdp;
-    let sig = core::ptr::read_volatile(&(*rsdp).signature);
+const MAX_ACPI_TABLE: u64 = 1 << 20;
+
+/// ACPI checksum: sum of all bytes is 0 mod 256.
+unsafe fn checksum_ok(paddr: u64, len: u64) -> bool {
+    if len == 0 || len > MAX_ACPI_TABLE {
+        return false;
+    }
+    let mut sum: u8 = 0;
+    for i in 0..len {
+        sum = sum.wrapping_add(core::ptr::read_volatile((paddr + i) as *const u8));
+    }
+    sum == 0
+}
+
+/// Validate RSDP signature and checksum (extended checksum for ACPI 2.0+).
+unsafe fn rsdp_valid(paddr: u64) -> bool {
+    let sig = core::ptr::read_volatile(paddr as *const [u8; 8]);
     if &sig != b"RSD PTR " {
+        return false;
+    }
+    let rev = core::ptr::read_volatile((paddr + 15) as *const u8);
+    if rev >= 2 {
+        let len = core::ptr::read_volatile((paddr + 20) as *const u32) as u64;
+        if !(36..=4096).contains(&len) {
+            return false;
+        }
+        return checksum_ok(paddr, len);
+    }
+    checksum_ok(paddr, 20)
+}
+
+/// Read an SDT header and validate its checksum and length.
+unsafe fn valid_sdt(paddr: u64) -> Option<SdtHeader> {
+    let hdr = read_sdt_header(paddr);
+    if hdr.length < 36 || hdr.length as u64 > MAX_ACPI_TABLE {
+        return None;
+    }
+    if !checksum_ok(paddr, hdr.length as u64) {
+        return None;
+    }
+    Some(hdr)
+}
+
+/// Walk RSDP → RSDT/XSDT → MADT. Returns None if signatures or checksums fail.
+pub unsafe fn find_madt(rsdp_paddr: u64) -> Option<MadtInfo> {
+    if !rsdp_valid(rsdp_paddr) {
         return None;
     }
 
@@ -117,19 +156,20 @@ pub unsafe fn find_madt(rsdp_paddr: u64) -> Option<MadtInfo> {
     if revision >= 2 {
         let xsdt_paddr = core::ptr::read_volatile((rsdp_paddr + 24) as *const u64);
         if xsdt_paddr != 0 {
-            let hdr = read_sdt_header(xsdt_paddr);
-            let entries = ((hdr.length as usize) - 36) / 8;
-            let base = xsdt_paddr + 36;
-            for i in 0..entries {
-                let entry = (base + (i * 8) as u64) as *const u64;
-                let tbl = core::ptr::read_volatile(entry) as u64;
-                if tbl == 0 {
-                    continue;
-                }
-                let th = core::ptr::read_volatile(tbl as *const SdtHeader);
-                if th.sig() == *b"APIC" {
-                    madt_paddr = Some(tbl);
-                    break;
+            if let Some(hdr) = valid_sdt(xsdt_paddr) {
+                let entries = ((hdr.length as usize) - 36) / 8;
+                let base = xsdt_paddr + 36;
+                for i in 0..entries {
+                    let entry = (base + (i * 8) as u64) as *const u64;
+                    let tbl = core::ptr::read_volatile(entry) as u64;
+                    if tbl == 0 {
+                        continue;
+                    }
+                    let th = read_sdt_header(tbl);
+                    if th.sig() == *b"APIC" && valid_sdt(tbl).is_some() {
+                        madt_paddr = Some(tbl);
+                        break;
+                    }
                 }
             }
         }
@@ -138,23 +178,24 @@ pub unsafe fn find_madt(rsdp_paddr: u64) -> Option<MadtInfo> {
     if madt_paddr.is_none() {
         let rsdt = core::ptr::read_volatile((rsdp_paddr + 16) as *const u32) as u32 as u64;
         if rsdt != 0 {
-            let hdr = read_sdt_header(rsdt);
-            let entries = ((hdr.length as usize) - 36) / 4;
-            let base = rsdt + 36;
-            for i in 0..entries {
-                // Byte-wise u32 read: RSDT entries need not be 4-aligned.
-                let ea = base + (i * 4) as u64;
-                let tbl = (core::ptr::read_volatile(ea as *const u8) as u64)
-                    | (core::ptr::read_volatile((ea + 1) as *const u8) as u64) << 8
-                    | (core::ptr::read_volatile((ea + 2) as *const u8) as u64) << 16
-                    | (core::ptr::read_volatile((ea + 3) as *const u8) as u64) << 24;
-                if tbl == 0 {
-                    continue;
-                }
-                let th = read_sdt_header(tbl);
-                if th.sig() == *b"APIC" {
-                    madt_paddr = Some(tbl);
-                    break;
+            if let Some(hdr) = valid_sdt(rsdt) {
+                let entries = ((hdr.length as usize) - 36) / 4;
+                let base = rsdt + 36;
+                for i in 0..entries {
+                    // Byte-wise u32 read: RSDT entries need not be 4-aligned.
+                    let ea = base + (i * 4) as u64;
+                    let tbl = (core::ptr::read_volatile(ea as *const u8) as u64)
+                        | (core::ptr::read_volatile((ea + 1) as *const u8) as u64) << 8
+                        | (core::ptr::read_volatile((ea + 2) as *const u8) as u64) << 16
+                        | (core::ptr::read_volatile((ea + 3) as *const u8) as u64) << 24;
+                    if tbl == 0 {
+                        continue;
+                    }
+                    let th = read_sdt_header(tbl);
+                    if th.sig() == *b"APIC" && valid_sdt(tbl).is_some() {
+                        madt_paddr = Some(tbl);
+                        break;
+                    }
                 }
             }
         }
@@ -166,8 +207,8 @@ pub unsafe fn find_madt(rsdp_paddr: u64) -> Option<MadtInfo> {
 
 /// Parse the MADT's variable-length entries.
 unsafe fn parse_madt(madt_paddr: u64) -> Option<MadtInfo> {
-    let hdr = read_sdt_header(madt_paddr);
-    if hdr.sig() != *b"APIC" {
+    let hdr = valid_sdt(madt_paddr)?;
+    if hdr.sig() != *b"APIC" || hdr.length < 44 {
         return None;
     }
     // MADT body: local APIC address (u32, physical base of LAPIC MMIO),
@@ -190,7 +231,7 @@ unsafe fn parse_madt(madt_paddr: u64) -> Option<MadtInfo> {
     while off + 2 <= end {
         let typ = core::ptr::read_volatile(off as *const u8);
         let len = core::ptr::read_volatile((off + 1) as *const u8);
-        if len < 2 {
+        if len < 2 || off + len as u64 > end {
             break;
         }
         if typ == MADT_LAPIC && len >= 8 {

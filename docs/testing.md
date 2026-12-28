@@ -18,7 +18,7 @@ QEMU exit code 133). `run-tests.sh` asserts exit code 67.
 | T8 | `preempt_test.rs` | timer preemption: two non-yielding spinners both advance |
 | T9 | `preempt_test.rs` | `CPUS_ONLINE >= 2` after AP bring-up |
 | T10 | `ipc.rs` | 20,000 SPSC ring round-trips, payload integrity, timing < 100 µs |
-| T11 | `user_test.rs`, `syscall.rs` | CPL=3 RX code page, does `SYS_WRITE`, checks register preservation, exits via armed `SYS_TEST_EXIT` |
+| T11 | `user_test.rs`, `syscall.rs` | CPL=3 in cloned user PML4, RX code page, does `SYS_WRITE`, checks register preservation, exits via armed `SYS_TEST_EXIT` |
 | T12 | `virtio_blk.rs` | PCI probe, device init, synchronous write/read checksum round-trip |
 | T13 | `virtio_blk.rs` | isolated driver task + async `submit`/`wait` completion ring |
 | T14 | `virtio_blk.rs`, `idt.rs` | injected `#PF` in driver task is contained; core survives |
@@ -32,7 +32,8 @@ exception handler into T7–T9, T12–T14, T10, and T11. T11 exits QEMU.
 cargo build --target x86_64-unknown-none
 KERNEL=target/x86_64-unknown-none/debug/arx-kernel
 timeout 60 stdbuf -o0 -e0 qemu-system-x86_64 \
-    -kernel "$KERNEL" -m 512M -smp 2 -display none -serial stdio \
+    -kernel "$KERNEL" -m 512M -smp 2 -cpu qemu64,+smep,+smap \
+    -display none -serial stdio \
     -no-reboot -net none \
     -device isa-debug-exit,iobase=0xf4,iosize=0x02 \
     -drive file=/tmp/arx-blk.img,format=raw,id=hd0,if=none \
@@ -41,6 +42,8 @@ timeout 60 stdbuf -o0 -e0 qemu-system-x86_64 \
 ```
 
 - `truncate -s 1M /tmp/arx-blk.img` creates the disk image.
+- `-cpu qemu64,+smep,+smap` makes QEMU expose SMEP/SMAP so the kernel enables
+  and tests them.
 - Serial log is written unbuffered to `.tmp/test-serial.log`.
 - Success criterion: QEMU exit code 67.
 

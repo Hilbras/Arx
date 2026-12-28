@@ -62,7 +62,8 @@ the serial log to `.tmp/test-serial.log`.
 cargo build --features bench --target x86_64-unknown-none
 timeout 180 qemu-system-x86_64 \
   -kernel target/x86_64-unknown-none/debug/arx-kernel \
-  -m 512M -smp 2 -display none -serial stdio -no-reboot -net none \
+  -m 512M -smp 2 -cpu qemu64,+smep,+smap -display none -serial stdio \
+  -no-reboot -net none \
   -device isa-debug-exit,iobase=0xf4,iosize=0x02 \
   -drive file=/tmp/arx-bench.img,format=raw,id=hd0,if=none \
   -device virtio-blk-pci,disable-modern=on,queue-size=128,drive=hd0

@@ -118,6 +118,54 @@ impl PageManager {
         }
     }
 
+    /// Wrap an existing PML4 (used to map pages into a cloned user PML4).
+    pub fn from_pml4(pml4_paddr: u64, frames: *mut FrameAlloc) -> PageManager {
+        PageManager { pml4_paddr, frames }
+    }
+
+    fn clone_table(&self, src_paddr: u64) -> Option<u64> {
+        unsafe {
+            let new = (*self.frames).alloc_frame()?;
+            let dst = PageTable::at(new);
+            dst.zero();
+            let src = PageTable::at(src_paddr);
+            for i in 0..ENTRIES_PER_TABLE {
+                dst.set_entry(i, src.entry(i));
+            }
+            Some(new)
+        }
+    }
+
+    /// Clone the active PML4 for a user task and also clone the PML4[0] ->
+    /// PDPT[0] -> PD[0] path, so splitting user mappings (e.g. at 0x400000)
+    /// never mutates the kernel's shared page tables. Other kernel mappings
+    /// stay shared and supervisor-only.
+    pub fn clone_pml4_for_user(&self) -> Option<u64> {
+        unsafe {
+            let new_pml4 = (*self.frames).alloc_frame()?;
+            let dst = PageTable::at(new_pml4);
+            dst.zero();
+            let src = PageTable::at(current_pml4());
+            for i in 0..ENTRIES_PER_TABLE {
+                dst.set_entry(i, src.entry(i));
+            }
+            let e0 = dst.entry(0);
+            if e0 & PFlags::PRESENT.bits() != 0 {
+                let pdpt_new = self.clone_table(e0 & ADDR_MASK)?;
+                let pdpt_dst = PageTable::at(pdpt_new);
+                let epd = pdpt_dst.entry(0);
+                if epd & PFlags::PRESENT.bits() != 0 && epd & PFlags::HUGE.bits() == 0 {
+                    let pd_new = self.clone_table(epd & ADDR_MASK)?;
+                    let pd_flags = (epd & 0xFFF) | (epd & PFlags::NO_EXEC.bits());
+                    pdpt_dst.set_entry(0, pd_new | pd_flags | PFlags::PRESENT.bits());
+                }
+                let pml4_flags = (e0 & 0xFFF) | (e0 & PFlags::NO_EXEC.bits());
+                dst.set_entry(0, pdpt_new | pml4_flags | PFlags::PRESENT.bits());
+            }
+            Some(new_pml4)
+        }
+    }
+
     /// Map one 4 KiB page. Allocates intermediate tables as needed.
     /// Returns the previous entry if one existed (overwrites it).
     ///

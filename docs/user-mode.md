@@ -34,10 +34,10 @@ user code (DPL=3, L=1). With `STAR[63:48] = 0x1B`, `sysretq` loads CS = 0x2B
 
 | Number | Name | Arguments | Behaviour |
 |---:|---|---|---|
-| 1 | `SYS_WRITE` | `a1=ptr, a2=len` | validates the user range, prints UTF-8 to serial, returns `len` |
+| 1 | `SYS_WRITE` | `a1=ptr, a2=len` | validates read range, rejects control chars except `\n`/`\r`/`\t`, prints UTF-8, returns `len` |
 | 2 | `SYS_IPC_SEND` | `a1=seq, a2=payload` | pushes a `Msg` onto the kernel ring |
-| 3 | `SYS_IPC_RECV` | `a3=out_ptr` | pops a `Msg` and writes it to the validated user pointer |
-| 4 | `SYS_EXIT` | — | returns 0 |
+| 3 | `SYS_IPC_RECV` | `a3=out_ptr` | pops a `Msg` and writes it to the validated writable user pointer |
+| 4 | `SYS_EXIT` | — | terminates the calling task (`kill_current_task`) |
 | 5 | `SYS_BENCH` | — | no-op (defined under `feature = "bench"`) |
 | 6 | `SYS_TEST_EXIT` | — | test-only: armed for T11 only; benchmark report if enabled; prints `T11 ... PASS`; `test::ok()` |
 
@@ -62,7 +62,8 @@ faulting.
 
 `src/user_test.rs`:
 
-- One shared PML4; maps:
+- Cloned user PML4 (`clone_pml4_for_user`), kernel mappings shared
+  supervisor-only; CR3 switches to it before `jump_to_user`. Maps:
   - `USER_CODE = 0x400000` — `PRESENT | USER` (RX only; blob copied to the
     frame through the identity map before mapping)
   - `USER_STACK = 0x401000` — `PRESENT | USER | WRITABLE | NO_EXEC`,
@@ -74,9 +75,10 @@ faulting.
     then `SYS_TEST_EXIT`;
   - bench mode: 2000× `SYS_BENCH` loop then `SYS_TEST_EXIT`.
 - `run()` masks the LAPIC timer and disables interrupts before page-table
-  work, maps the pages, sets `kernel_rsp` and `TSS.RSP0` from
-  `sched::current_stack_top()`, reloads `CR3` (so U/S parent updates take
-  effect), arms `TEST_EXIT_ARMED`, and calls
-  `jump_to_user(USER_CODE, USER_STACK_TOP, 0x202)`.
+  work, maps the pages into the cloned user PML4, sets `kernel_rsp` and
+  `TSS.RSP0` from `sched::current_stack_top()`, arms `TEST_EXIT_ARMED`,
+  switches CR3 to the user PML4, and calls
+  `jump_to_user(USER_CODE, USER_STACK_TOP, 0x202)`. With SMAP enabled,
+  syscalls bracket user-page accesses with `stac`/`clac` (`src/cpu.rs`).
 
 Because T11 exits QEMU (`test::ok()`), it is the final step of a normal boot.

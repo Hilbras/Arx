@@ -36,8 +36,8 @@ throughput.
 5. **I/O stack** — implemented: legacy virtio-blk split virtqueue, shared guest
    frames, async submit/wait rings. Planned: interrupt coalescing, zero-copy
    user buffers.
-6. **Cache locality** — implemented: cache-line-padded ring indices. Planned:
-   prefetch-friendly layouts, false-sharing avoidance beyond rings.
+6. **Cache locality** — PerCpu is 64-byte aligned. Planned: cache-line-padded
+   ring indices, prefetch-friendly layouts, false-sharing avoidance beyond rings.
 
 ## Toolchain
 

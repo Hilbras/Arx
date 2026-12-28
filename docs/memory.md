@@ -63,6 +63,12 @@ The allocator is handed out as a `'static` pointer via `static_cell` in
 - `clone_current_pml4()`: allocates a frame and copies all 512 entries from
   the active PML4; lower tables remain shared. Used to give the block driver
   its own top-level address space.
+- `clone_pml4_for_user()`: clones the PML4 plus the `PML4[0] → PDPT[0] → PD[0]`
+  path; user mappings split only the cloned copies. `from_pml4()` wraps an
+  existing PML4 so `map_page` can map into the user table.
+- `harden::lock_image()`: splits kernel-covering 2 MiB huge pages and applies
+  section permissions (text RX, rodata R+NX, data/bss RW+NX); low memory
+  below 1 MiB keeps boot permissions for the AP trampoline.
 
 Tests cover map/unmap/translate at `0x8000_0000` (T2) and the `bench` feature
 uses demand faults over `0x9000_0000` for 4096 pages.
