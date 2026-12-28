@@ -51,6 +51,6 @@ applied after the audit, and what is still open.
   shared data frames); isolation is fault containment, not a privilege
   boundary. A true boundary needs a CPL=3/restricted driver service model.
 - Process manager is minimal: kernel-side create/start/wait/reap, no
-  `fork`/user-spawn syscall, page-table frames are not reclaimed on reap (user
-  data frames are), single-CPU scheduling only.
+  `fork`/user-spawn syscall, single-CPU scheduling only. Reap frees user data
+  frames and the process's private page-table frames.
 - IPC rings remain kernel-global (not per-process capability handles).

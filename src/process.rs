@@ -145,8 +145,8 @@ pub fn wait(pid: u64) -> Option<u64> {
     None
 }
 
-/// Remove an exited process and free its user data frames (page-table frames
-/// stay allocated, matching the current unmap behaviour).
+/// Remove an exited process and reclaim its user data frames and private
+/// page-table frames (shared lower tables untouched).
 pub fn reap(pid: u64) -> bool {
     let proc = {
         let mut procs = PROCS.lock();
@@ -162,6 +162,8 @@ pub fn reap(pid: u64) -> bool {
             (*frames).free_frame(p.stack_frame);
             (*frames).free_frame(p.msg_frame);
         }
+        let pd_idx = crate::paging::index_for(USER_CODE, 2);
+        crate::page_manager().free_user_pml4(p.pml4, pd_idx);
         true
     } else {
         false

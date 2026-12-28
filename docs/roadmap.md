@@ -58,7 +58,8 @@ Pending evidence:
 ## Known gaps / limits (honest list)
 
 - One global scheduler queue; APs halt after bring-up and do not execute tasks.
-- Minimal process manager (kernel create/wait/reap, `SYS_EXIT`); driver runs as
+- Minimal process manager (kernel create/wait/reap, `SYS_EXIT`, reaps data +
+  private page-table frames); driver runs as
   kernel mode with private page tables (fault containment, not privilege
   boundary); no user-side spawn/fork.
 - User mode is a single test task (with its own cloned user PML4).

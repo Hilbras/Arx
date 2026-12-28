@@ -67,6 +67,7 @@ The allocator is handed out as a `'static` pointer via `static_cell` in
 - `clone_pml4_for_user()`: clones the PML4 plus the `PML4[0] → PDPT[0] → PD[0]`
   path; user mappings split only the cloned copies. `from_pml4()` wraps an
   existing PML4 so `map_page` can map into the user table.
+  `free_user_pml4()` reclaims those private table frames on process reap.
 - `harden::lock_image()`: splits kernel-covering 2 MiB huge pages and applies
   section permissions (text RX, rodata R+NX, data/bss RW+NX, low 1 MiB RW+NX).
   `harden::set_page_rx(0x8000)` switches the AP trampoline page to RX after

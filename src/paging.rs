@@ -333,6 +333,32 @@ impl PageManager {
         self.deep_clone_level(current_pml4(), 0)
     }
 
+    /// Reclaim a user PML4 created by `clone_pml4_for_user`: frees the private
+    /// PML4/PDPT/PD frames and the PT split for the user PD index. Shared
+    /// lower tables and data frames are not touched.
+    pub fn free_user_pml4(&self, pml4_paddr: u64, user_pd_index: usize) {
+        unsafe {
+            let pml4 = PageTable::at(pml4_paddr);
+            let e0 = pml4.entry(0);
+            if e0 & PFlags::PRESENT.bits() != 0 && e0 & PFlags::HUGE.bits() == 0 {
+                let pdpt_pa = e0 & ADDR_MASK;
+                let pdpt = PageTable::at(pdpt_pa);
+                let epd = pdpt.entry(0);
+                if epd & PFlags::PRESENT.bits() != 0 && epd & PFlags::HUGE.bits() == 0 {
+                    let pd_pa = epd & ADDR_MASK;
+                    let pd = PageTable::at(pd_pa);
+                    let e = pd.entry(user_pd_index);
+                    if e & PFlags::PRESENT.bits() != 0 && e & PFlags::HUGE.bits() == 0 {
+                        (*self.frames).free_frame(e & ADDR_MASK);
+                    }
+                    (*self.frames).free_frame(pd_pa);
+                }
+                (*self.frames).free_frame(pdpt_pa);
+            }
+            (*self.frames).free_frame(pml4_paddr);
+        }
+    }
+
     /// Clone the currently active PML4 into a fresh frame. Lower page tables
     /// stay shared: this gives a task its own top-level address space while
     /// keeping kernel mappings (identity map, heap, MMIO) identical.
