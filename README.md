@@ -5,6 +5,10 @@ x86_64 first with a RISC-V port planned later. Measured QEMU TCG numbers and
 their caveats are in [`BENCHMARKS.md`](BENCHMARKS.md); live milestone status is
 in [`PLAN.md`](PLAN.md).
 
+**Full documentation:** [`docs/`](docs/README.md) — architecture, boot, memory,
+interrupts, scheduling, SMP, syscalls, IPC, drivers, testing, building,
+reference, and roadmap.
+
 ## Design goals
 
 1. **High performance** on real workloads — measured against Linux on identical

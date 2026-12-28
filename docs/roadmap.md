@@ -1,0 +1,63 @@
+# Roadmap
+
+This mirrors `PLAN.md` with the current verified state from the self-tests.
+
+## Completed milestones
+
+| Milestone | Outcome | Verified by |
+|---|---|---|
+| M1 — Boot skeleton | PVH boot under QEMU, serial output | `Hilbras Arx kernel` banner in `test-serial.log` |
+| M2 — Memory | frame bitmap, page tables, 16 MiB heap | T1–T5 |
+| M3 — Scheduler | IDT exceptions, LAPIC timer, preemptive switching | T6–T8 |
+| M4 — SMP | MADT parse, AP bring-up, 2 CPUs online | T9 |
+| M5 — IPC/syscalls | `syscall`/`sysret`, CPL=3 task, SPSC rings | T10, T11 |
+| M6 — Driver framework | isolated virtio-blk task, async block API, fault containment | T12–T14 |
+
+A normal harness run prints `TEST RESULT: PASS` and exits QEMU with code 67.
+
+## M7 — Stability & Performance (in progress)
+
+Done:
+
+- Benchmark suite (`--features bench`) and Linux comparison numbers in
+  `BENCHMARKS.md` (QEMU TCG only).
+- Soak mode (`--features soak`) and `run-soak.sh` harness with leak and
+  heartbeat checks.
+
+Pending evidence:
+
+- The recorded `soak-24h.log` ends at a mid-run heartbeat (`SOAK epoch=1368000`)
+  without a `SOAK PASS` line; `soak-24h.result.log` is 0 bytes. Re-run
+  `./run-soak.sh` to completion before marking M7 done.
+
+## Planned next steps
+
+1. **Soak completion** — run the full 24h soak and record the result.
+2. **Per-CPU scheduler** — per-CPU runqueues hanging off `PerCpu`, load
+   balancing, give APs an IDT/timer carefully (see [SMP](smp.md)).
+3. **Locking & concurrency** — reduce global locks (`SCHED`, serial); per-CPU
+   data; RCU-style read-mostly structures.
+4. **Memory** — slab/size-class allocator instead of first-fit free-list;
+   huge pages; PCID to reduce TLB flushes.
+5. **IPC** — true batched wakeups (one trap per batch), cache-line-padded ring
+   indices.
+6. **I/O** — interrupt coalescing, zero-copy user buffers, modern virtio, more
+   drivers (network).
+7. **Hardware boot** — Limine/UEFI image for bare metal.
+8. **RISC-V port** — planned after x86_64.
+
+## Known gaps / limits (honest list)
+
+- One global scheduler queue; APs halt after bring-up and do not execute tasks.
+- User mode is a single test task sharing the kernel PML4.
+- Heap is first-fit with boundary tags; fragmentation under long churn is a
+  known risk.
+- No network driver; block driver is legacy PCI I/O polling.
+- `bench` figures are QEMU TCG and not comparable as native hardware numbers.
+
+## Risk register (from PLAN.md)
+
+- QEMU-PVH quirks: keep the boot harness and test every risky change.
+- AP bring-up timing (INIT-SIPI delays) is load-bearing.
+- Heap fragmentation under churn; revisit with a size-class allocator.
+- Lock contention once per-CPU work lands.

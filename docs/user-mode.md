@@ -1,0 +1,71 @@
+# Syscalls & User Mode
+
+## Entry mechanism (`src/syscall.rs`)
+
+MSR setup in `syscall::init()`:
+
+| MSR | Value | Meaning |
+|---|---|---|
+| `STAR` (`0xC0000081`) | `(0x18 << 48) \| (0x08 << 32)` | syscall target CS=0x08; sysret base CS=0x20 / SS=0x28 |
+| `LSTAR` (`0xC0000082`) | address of `syscall_entry` | syscall entry point |
+| `SFMASK` (`0xC0000084`) | `(1<<9)\|(1<<8)\|(1<<10)` | clear IF, TF, DF on entry |
+| `EFER` (`0xC0000080`) | LSB (SCE) set | enable `syscall`/`sysret` |
+
+GDT user descriptors (from `boot.s`): `0x20` = user code (DPL=3, L=1),
+`0x28` = user data (DPL=3). With `STAR[63:48] = 0x18`, `sysretq` uses
+CS = 0x18+8 = 0x20 and SS = 0x18+16 = 0x28.
+
+## `syscall_entry` (naked)
+
+1. Saves user `RSP`, `RIP` (`RCX`), `RFLAGS` (`R11`), and `R8`, `R9`, `R10`
+   into the GS-based `PerCpu` slots:
+   `user_rsp`, `user_rip`, `user_rflags`, `user_r8`, `user_r9`, `user_r10`.
+2. Shuffles the SysV-style arguments:
+   `num=RAX`, `arg1=RDI`, `arg2=RSI`, `arg3=RDX`, `arg4=R10` →
+   `RDI=num, RSI=arg1, RDX=arg2, RCX=arg3, R8=arg4`.
+3. Switches to the kernel stack: `RSP = gs:[kernel_rsp]`, aligns to 16,
+   reserves 32 bytes, spills `num,arg1,arg2,arg3`, calls `dispatch`.
+4. Restores user registers (`R8..R10`), reloads `arg1..arg3` from the stack,
+   restores `RSP`, `RCX=user_rip`, `R11=user_rflags`, and executes `sysretq`.
+
+`jump_to_user(rip, rsp, rflags)` enters CPL=3 the same way (`sysretq`).
+
+## Syscall numbers
+
+| Number | Name | Arguments | Behaviour |
+|---:|---|---|---|
+| 1 | `SYS_WRITE` | `a1=ptr, a2=len` | validates the user range, prints UTF-8 to serial, returns `len` |
+| 2 | `SYS_IPC_SEND` | `a1=seq, a2=payload` | pushes a `Msg` onto the kernel ring |
+| 3 | `SYS_IPC_RECV` | `a3=out_ptr` | pops a `Msg` and writes it to the validated user pointer |
+| 4 | `SYS_EXIT` | — | returns 0 |
+| 5 | `SYS_BENCH` | — | no-op (defined under `feature = "bench"`) |
+| 6 | `SYS_TEST_EXIT` | — | benchmark syscall report if enabled; prints `T11 ... PASS`; `test::ok()` |
+
+Errors return `u64::MAX` (`SYSCALL_ERR`). Unknown numbers also return
+`SYSCALL_ERR`.
+
+User-pointer validation (`user_test::is_valid_user_range`) accepts only a
+range fully inside one of the three mapped CPL=3 pages and at most one page
+long.
+
+## User test task (T11)
+
+`src/user_test.rs`:
+
+- One shared PML4; maps:
+  - `USER_CODE = 0x400000` — `PRESENT | USER | WRITABLE` (copied into, then
+    executed)
+  - `USER_STACK = 0x401000` — `PRESENT | USER | WRITABLE | NO_EXEC`,
+    `USER_STACK_TOP = 0x402000`
+  - `USER_MSG = 0x403000` — data page ("hello")
+- Code is a hand-assembled byte blob:
+  - normal mode: `mov eax,1; mov edi,0x403000; mov esi,5; syscall`, then
+    compares `edi/esI` to verify user registers survived the syscall stub,
+    then `SYS_TEST_EXIT`;
+  - bench mode: 2000× `SYS_BENCH` loop then `SYS_TEST_EXIT`.
+- `run()` masks the LAPIC timer and disables interrupts before page-table
+  work, maps the pages, copies the blob and message, sets `kernel_rsp` from
+  `sched::current_stack_top()`, reloads `CR3` (so U/S parent updates take
+  effect), and calls `jump_to_user(USER_CODE, USER_STACK_TOP, 0x202)`.
+
+Because T11 exits QEMU (`test::ok()`), it is the final step of a normal boot.
