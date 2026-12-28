@@ -1,9 +1,10 @@
 # Hilbras Arx
 
 An experimental high-performance OS kernel written in Rust (`no_std`), targeting
-x86_64 first with a RISC-V port planned later. Measured QEMU TCG numbers and
-their caveats are in [`BENCHMARKS.md`](BENCHMARKS.md); live milestone status is
-in [`PLAN.md`](PLAN.md).
+x86_64 first with a RISC-V port planned later. See [`docs/`](docs/README.md) for
+the full documentation, including the [roadmap](docs/roadmap.md) and
+[reference](docs/reference.md). Working plans, benchmark logs, and soak timing
+artifacts live in `.tmp/` (git-ignored, local only).
 
 **Full documentation:** [`docs/`](docs/README.md) — architecture, boot, memory,
 interrupts, scheduling, SMP, syscalls, IPC, drivers, testing, building,
@@ -53,7 +54,7 @@ rustup target add x86_64-unknown-none
 PATH="$PWD/.tools/bin:$PATH" ./run-tests.sh   # builds, boots in QEMU, asserts exit 67
 ```
 
-The 24-hour soak can be run with `./run-soak.sh` (see `PLAN.md` for status).
+The 24-hour soak can be run with `./run-soak.sh`; it logs to `.tmp/soak.log`.
 
 ## Layout
 
@@ -61,7 +62,9 @@ The 24-hour soak can be run with `./run-soak.sh` (see `PLAN.md` for status).
   self-tests and benchmarks.
 - `kernel/` — PVH boot stub, AP trampoline, task-switch assembly, linker script.
 - `build.rs` — assembles the stubs and wires them into the link.
-- `PROJECT.md`, `PLAN.md`, `BENCHMARKS.md` — design, live plan, measurements.
+- `PROJECT.md` — design goals and milestones; `docs/` — full documentation.
+- `.tmp/` — local-only plans, benchmarks, soak/test logs, and AI handoff memory
+  (git-ignored).
 
 ## License
 

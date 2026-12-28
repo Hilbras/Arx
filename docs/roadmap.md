@@ -1,12 +1,13 @@
 # Roadmap
 
-This mirrors `PLAN.md` with the current verified state from the self-tests.
+This is the public status summary; the detailed working plan and benchmark
+records are kept locally in `.tmp/` (git-ignored).
 
 ## Completed milestones
 
 | Milestone | Outcome | Verified by |
 |---|---|---|
-| M1 — Boot skeleton | PVH boot under QEMU, serial output | `Hilbras Arx kernel` banner in `test-serial.log` |
+| M1 — Boot skeleton | PVH boot under QEMU, serial output | `Hilbras Arx kernel` banner in `.tmp/test-serial.log` |
 | M2 — Memory | frame bitmap, page tables, 16 MiB heap | T1–T5 |
 | M3 — Scheduler | IDT exceptions, LAPIC timer, preemptive switching | T6–T8 |
 | M4 — SMP | MADT parse, AP bring-up, 2 CPUs online | T9 |
@@ -19,15 +20,15 @@ A normal harness run prints `TEST RESULT: PASS` and exits QEMU with code 67.
 
 Done:
 
-- Benchmark suite (`--features bench`) and Linux comparison numbers in
-  `BENCHMARKS.md` (QEMU TCG only).
+- Benchmark suite (`--features bench`) and Linux comparison numbers recorded
+  in `.tmp/BENCHMARKS.md` (QEMU TCG only, local).
 - Soak mode (`--features soak`) and `run-soak.sh` harness with leak and
   heartbeat checks.
 
 Pending evidence:
 
-- The recorded `soak-24h.log` ends at a mid-run heartbeat (`SOAK epoch=1368000`)
-  without a `SOAK PASS` line; `soak-24h.result.log` is 0 bytes. Re-run
+- The recorded `.tmp/soak-24h.log` ends at a mid-run heartbeat (`SOAK epoch=1368000`)
+  without a `SOAK PASS` line; `.tmp/soak-24h.result.log` is 0 bytes. Re-run
   `./run-soak.sh` to completion before marking M7 done.
 
 ## Planned next steps
@@ -55,7 +56,7 @@ Pending evidence:
 - No network driver; block driver is legacy PCI I/O polling.
 - `bench` figures are QEMU TCG and not comparable as native hardware numbers.
 
-## Risk register (from PLAN.md)
+## Risk register
 
 - QEMU-PVH quirks: keep the boot harness and test every risky change.
 - AP bring-up timing (INIT-SIPI delays) is load-bearing.

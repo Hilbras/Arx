@@ -81,8 +81,8 @@ segment and the second (after `EFER.LME`+paging) targets the 64-bit one.
 - Halts forever in a `hlt` loop. It does not install an IDT, does not arm its
   timer, and does not touch the scheduler.
 
-Per `PLAN.md` notes, the AP timer was removed because QEMU TCG runs the AP
-LAPIC timer ~1000× too fast and wedges the BSP; also, `lidt` on the AP
+Project notes record that the AP timer was removed because QEMU TCG runs the
+AP LAPIC timer ~1000× too fast and wedges the BSP; also, `lidt` on the AP
 interfered with the BSP's T8 test.
 
 ## Current limits
@@ -93,7 +93,7 @@ interfered with the BSP's T8 test.
 - `BSP_PML4` stores the BSP's PML4 physical address as `u32` (frames fit
   below 4 GiB in QEMU configurations).
 
-## Next steps (from PLAN.md)
+## Next steps
 
 1. Give the AP an IDT and its own timer (carefully, given TCG timing).
 2. Add per-CPU runqueues hanging off `PerCpu` with a shared task list and

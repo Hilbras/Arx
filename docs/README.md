@@ -8,11 +8,13 @@ what is implemented versus planned.
 
 | Document | What it covers |
 |---|---|
-| [Architecture](architecture.md) | Big picture, module map, boot sequence, address space layout |
+| [Architecture](architecture.md) | Big picture, boot sequence, address space layout |
+| [Modules](modules.md) | Source and kernel assembly module map |
 | [Boot](boot.md) | PVH entry stub, linker layout, `build.rs`, early bring-up |
 | [Memory](memory.md) | Frame allocator, page tables, kernel heap |
 | [Interrupts & Timer](interrupts.md) | IDT, exception handlers, LAPIC, PIT calibration |
-| [Scheduling](scheduling.md) | Tasks, context switch, round-robin scheduler, preemption |
+| [Scheduling](scheduling.md) | Tasks, context switch, round-robin scheduler |
+| [Preemption](preemption.md) | Timer-driven preemption path |
 | [SMP](smp.md) | ACPI MADT, AP trampoline, per-CPU structures, current limits |
 | [Syscalls & User Mode](user-mode.md) | `syscall`/`sysret` ABI, dispatcher, CPL=3 test task |
 | [IPC](ipc.md) | Shared-memory SPSC rings and the IPC benchmark |
@@ -25,9 +27,21 @@ what is implemented versus planned.
 ## Related documents in the repository root
 
 - [`PROJECT.md`](../PROJECT.md) — design goals and high-level architecture.
-- [`PLAN.md`](../PLAN.md) — milestone plan and working notes.
-- [`BENCHMARKS.md`](../BENCHMARKS.md) — QEMU TCG measurements vs Linux.
 - [`README.md`](../README.md) — project landing page and quick start.
+
+Local-only working files live in `.tmp/` (git-ignored, never uploaded): the
+working plan, benchmark logs, soak/test timing logs, and the AI handoff memory
+(`.tmp/PROJECT_MEMORY.md`).
+
+## Project rules
+
+1. Keep files small and readable — split rather than grow a large file.
+2. Plans and timing/benchmark artifacts go in `.tmp/` and stay out of git.
+3. `.tmp/PROJECT_MEMORY.md` is the AI's persistent project memory; update it
+   every session.
+4. Rewrite old code cleanly instead of porting it; optimize for speed and
+   quality.
+5. Every edit updates all docs and is pushed to GitHub.
 
 ## Status at a glance
 

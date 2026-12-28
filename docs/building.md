@@ -54,7 +54,7 @@ PATH="$PWD/.tools/bin:$PATH" ./run-tests.sh
 
 The script creates `/tmp/arx-blk.img` (1 MiB), boots QEMU with 512 MiB RAM,
 2 vCPUs, `isa-debug-exit`, and a legacy `virtio-blk-pci` device, and writes
-the serial log to `test-serial.log`.
+the serial log to `.tmp/test-serial.log`.
 
 ### Run benchmarks
 
@@ -69,7 +69,7 @@ timeout 180 qemu-system-x86_64 \
 ```
 
 `BENCH arx ...` lines are printed before the final `TEST RESULT: PASS`.
-See [BENCHMARKS.md](../BENCHMARKS.md) for results and method.
+Recorded results and caveats live locally in `.tmp/BENCHMARKS.md` (git-ignored).
 
 ### Run the soak test
 
@@ -80,7 +80,7 @@ SOAK_SECONDS=600 ./run-soak.sh       # shorter smoke soak
 
 - `SOAK_SECONDS` — timeout duration (default 86400)
 - `SOAK_MIN_HEARTBEATS` — minimum `SOAK epoch=` lines (default 10)
-- `SOAK_LOG` — log path (default `soak.log`)
+- `SOAK_LOG` — log path (default `.tmp/soak.log`)
 - On success prints `SOAK PASS: <elapsed>s, <n> heartbeats, epochs a..b, zero panics`
   and exits 0.
 
@@ -94,6 +94,7 @@ The repository `.gitignore` excludes:
 - `/target/`
 - `/.tools/` (vendored QEMU)
 - `/.omnicode/`
+- `/.tmp/` (plans, benchmarks, timing logs, AI memory)
 - `*.deb`
 - `*.log`
 
@@ -104,5 +105,5 @@ The repository `.gitignore` excludes:
 | `can't find crate for core` / target missing | `rustup target add x86_64-unknown-none` |
 | `cc for ap_trampoline failed` | install a host C compiler (`gcc`) |
 | `stdbuf: failed to execute process: No such file or directory` | `qemu-system-x86_64` not on `PATH`; prepend `.tools/bin` |
-| Boot test exits non-67 | inspect `test-serial.log`; `TEST RESULT: FAIL — <msg>` names the failing check |
+| Boot test exits non-67 | inspect `.tmp/test-serial.log`; `TEST RESULT: FAIL — <msg>` names the failing check |
 | Soak script reports non-124 exit | QEMU died early or the kernel failed; inspect the soak log |

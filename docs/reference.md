@@ -108,22 +108,3 @@ Return value `u64::MAX` signals an error.
 | default | none | normal boot, self-tests, T11 exits |
 | `bench` | `bench` | benchmarks + `BENCH arx ...` lines |
 | `soak` | `soak` | continuous churn instead of T11 exit |
-
-## Self-test summary
-
-| ID | Name | Key assertion |
-|---|---|---|
-| T1 | frame alloc/free | freed frame is reused |
-| T2 | map/unmap/translate | correct PA, write-through, unmap clears |
-| T3 | heap basics | Box/Vec/String work |
-| T4 | heap stress | 2000 random alloc/free rounds |
-| T5 | heap leak check | used < 1 MiB after drops |
-| T6 | #DE via IDT | handler runs and resumes |
-| T7 | round-robin | 3 tasks × 100 yields |
-| T8 | timer preemption | two spinners progress |
-| T9 | SMP | `CPUS_ONLINE >= 2` |
-| T10 | IPC rings | 20000 round-trips, < 100 µs |
-| T11 | CPL=3 syscall | write + register preservation + exit |
-| T12 | virtio-blk | checksum write/read round-trip |
-| T13 | async block API | submit/wait completion ring |
-| T14 | driver isolation | fault contained, core survives |

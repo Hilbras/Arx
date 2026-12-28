@@ -37,11 +37,11 @@ timeout 60 stdbuf -o0 -e0 qemu-system-x86_64 \
     -device isa-debug-exit,iobase=0xf4,iosize=0x02 \
     -drive file=/tmp/arx-blk.img,format=raw,id=hd0,if=none \
     -device virtio-blk-pci,disable-modern=on,queue-size=128,drive=hd0 \
-    > test-serial.log 2>&1
+    > .tmp/test-serial.log 2>&1
 ```
 
 - `truncate -s 1M /tmp/arx-blk.img` creates the disk image.
-- Serial log is written unbuffered to `test-serial.log`.
+- Serial log is written unbuffered to `.tmp/test-serial.log`.
 - Success criterion: QEMU exit code 67.
 
 If `qemu-system-x86_64` is not on `PATH`, prepend the vendored toolchain:

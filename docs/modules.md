@@ -1,0 +1,39 @@
+# Modules
+
+## Module map (`src/`)
+
+| Module | Responsibility |
+|---|---|
+| `main.rs` | Entry `kernel_main`, boot sequence, global handles, self-test driver, panic handler |
+| `boot.rs` | Parse PVH `hvm_start_info` (memory map, RSDP) |
+| `frame.rs` | 4 KiB physical frame bitmap allocator |
+| `paging.rs` | Page tables: `PFlags`, `PageTable`, `PageManager` (map/unmap/translate, PML4 clone) |
+| `heap.rs` | Kernel heap (`KernelHeap`, `GlobalAlloc`) |
+| `memops.rs` | Freestanding `memset`/`memcpy`/`memmove`/`memcmp`/`strlen` |
+| `serial.rs` | COM1 16550 UART and `kprint!`/`kprintln!` |
+| `spin.rs` | IRQ-safe spinlock `Mutex<T>` |
+| `acpi.rs` | RSDP → RSDT/XSDT → MADT parse; CPU and LAPIC list |
+| `idt.rs` | IDT, exception stubs, `exc_dispatch`, fault containment hooks |
+| `pic.rs` | Mask the legacy 8259 PIC |
+| `lapic.rs` | LAPIC mapping, timer programming, PIT-based calibration, INIT/SIPI |
+| `smp.rs` | Per-CPU structs (GS base), AP bring-up, AP entry `ap_main` |
+| `preempt.rs` | Timer trap frame, naked ISR stub, `timer_c`, `TIMER_TICKS` |
+| `preempt_test.rs` | T8 (preemption) and T9 (multi-CPU) self-tests |
+| `sched.rs` | Task arena, kernel stacks, `switch_to` glue, scheduler, preemption, kill |
+| `syscall.rs` | `syscall`/`sysret` entry, MSR setup, dispatcher, `jump_to_user` |
+| `user_test.rs` | T11: CPL=3 code blob, user page mapping, pointer-range guard |
+| `ipc.rs` | `Msg`, SPSC `Ring<N>`, kernel/user rings, T10 benchmark |
+| `tsc.rs` | TSC read and PIT-calibrated frequency |
+| `virtio_blk.rs` | Legacy virtio-blk driver, async block API, driver task, T12–T14 |
+| `bench.rs` | `bench` feature: syscall, context-switch, page-fault benchmarks |
+| `soak.rs` | `soak` feature: continuous churn loop with leak/heartbeat checks |
+| `test.rs` | `isa-debug-exit` helpers: `ok()`, `fail()`, `check()` |
+
+## Kernel files (`kernel/`)
+
+| File | Purpose |
+|---|---|
+| `boot.s` | PVH/Multiboot entry: zero `.bss`, build 1 GiB identity map, enter long mode, call `kernel_main` |
+| `ap_trampoline.s` | 16→32→64-bit trampoline copied to 0x8000 for AP bring-up |
+| `task_switch.s` | `switch_to(prev, next)`: save/restore callee-saved regs, swap RSP and CR3 |
+| `linker.ld` | ELF layout: load at 1 MiB, PVH note segment, text/rodata/data/bss |

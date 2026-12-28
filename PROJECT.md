@@ -1,8 +1,9 @@
 # Hilbras Arx
 
 Experimental high-performance OS kernel written in Rust (`no_std`), targeting
-x86_64 first with a RISC-V port planned later. Measured QEMU TCG numbers and
-their caveats are in `BENCHMARKS.md`; live milestone status is in `PLAN.md`.
+x86_64 first with a RISC-V port planned later. Full documentation lives in
+`docs/`; working plans, benchmarks, timing logs, and AI handoff notes live in
+`.tmp/` (git-ignored).
 
 ## Design goals
 
@@ -51,7 +52,7 @@ throughput.
 ## Milestones
 
 Each milestone must **boot and be measurable** before the next begins. QEMU
-self-tests gate every milestone; measured numbers live in `BENCHMARKS.md`.
+self-tests gate every milestone; measured numbers are recorded in `.tmp/`.
 
 - **M1 — Boot skeleton.** `no_std` kernel boots under QEMU, prints to serial. Done.
 - **M2 — Memory.** Physical frame allocator, virtual paging, heap allocator. Done.
@@ -63,8 +64,8 @@ self-tests gate every milestone; measured numbers live in `BENCHMARKS.md`.
   measured IPC round-trip. Done.
 - **M6 — Driver framework.** Isolated virtio-blk task, async block API,
   driver-fault containment. Done. No network driver yet.
-- **M7 — Stability/performance.** 24h soak status in `PLAN.md`; head-to-head
-  QEMU TCG numbers vs Linux in `BENCHMARKS.md`. Benchmarks done; soak final
+- **M7 — Stability/performance.** Head-to-head QEMU TCG numbers vs Linux were
+  recorded (local `.tmp/BENCHMARKS.md`). Benchmarks done; soak final
   verification pending at time of this update.
 
 ## Reference designs to crib (legally, by reimplementing in Rust idioms)
