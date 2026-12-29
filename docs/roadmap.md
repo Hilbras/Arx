@@ -25,10 +25,15 @@ Done:
 - Soak mode (`--features soak`) and `run-soak.sh` harness with leak and
   heartbeat checks; a 120 s smoke run passed (`SOAK PASS: 120s, 33
   heartbeats, epochs 64..2112, zero panics`).
-- Per-CPU scheduler: `queues[cpu]`/`current[cpu]`, `affinity`/`CPU_ANY`,
-  least-loaded placement, idle stealing, AP `ap_start()` with affine idle
-  task; default spawns stay CPU 0 pinned (T17 verifies both CPUs run
-  `spawn_any` workers).
+- Per-CPU scheduler: per-CPU `Mutex<CpuSched>` queues/current, `affinity`/
+  `CPU_ANY`, least-loaded placement, idle stealing, AP `ap_start()` with affine
+  idle task; default spawns stay CPU 0 pinned (T17 verifies both CPUs run
+  `spawn_any` workers and all finish).
+- Concurrency correctness: per-CPU scheduler locks (no global `SCHED` lock)
+  and a switch handoff (`pending_prev` + `finish_handoff`) so a yielding task
+  is never stealable before `switch_to` saves its `rsp`. `Process` is boxed
+  in the process map, removing a BTreeMap stack overflow on the `SYS_SPAWN`
+  path.
 
 Pending evidence:
 
@@ -39,9 +44,9 @@ Pending evidence:
 ## Planned next steps
 
 1. **Soak completion** — run the full 24h soak and record the result.
-2. **AP timer + locking** — give APs a timer (carefully, given QEMU TCG), move
-   per-CPU queues out of the global `SCHED` lock; reduce serial lock
-   contention; RCU-style read-mostly structures.
+2. **AP timer + remaining contention** — give APs a timer (carefully, given
+   QEMU TCG); lock serial output; reduce cross-CPU stealing overhead; RCU-style
+   read-mostly structures where needed.
 3. **Memory** — slab/size-class allocator instead of first-fit free-list;
    huge pages; PCID to reduce TLB flushes.
 4. **IPC** — true batched wakeups (one trap per batch), cache-line-padded ring
@@ -61,9 +66,9 @@ Pending evidence:
 
 ## Known gaps / limits (honest list)
 
-- Per-CPU runqueues exist and APs run `spawn_any` tasks, but the arena/queues
-  share one global scheduler spinlock and AP scheduling is cooperative (no AP
-  timer). Process tasks are pinned to CPU 0.
+- Scheduler uses per-CPU queues behind per-CPU locks, but AP scheduling is
+  cooperative (no AP timer) and process tasks are pinned to CPU 0; the heap
+  and serial console still use global locks.
 - Minimal process manager (create/start/wait/reap, `SYS_SPAWN`/`SYS_WAIT`/
   `SYS_EXIT`, per-process IPC rings, reaps data + private page-table frames);
   driver runs as kernel mode with private page tables (fault containment, not

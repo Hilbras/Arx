@@ -82,9 +82,11 @@ faulting.
   - bench mode: 2000× `SYS_BENCH` loop then `SYS_TEST_EXIT`.
 - Process manager: `src/process.rs` (`create`/`start`/`exit_current`/`wait`/
   `reap` + per-process IPC rings) gives each process its own cloned PML4,
-  state and exit code. T15 (`process_test.rs`) runs a CPL=3 blob that calls
-  `SYS_EXIT(42)`; T16 has a user process call `SYS_SPAWN` on an embedded child
-  blob, `SYS_WAIT` for its exit (7), then exits 7 itself.
+  state and exit code; `PROCS` stores boxed `Process` values so large ring
+  fields are not copied onto the kernel stack during BTreeMap insertion. T15
+  (`process_test.rs`) runs a CPL=3 blob that calls `SYS_EXIT(42)`; T16 has a
+  user process call `SYS_SPAWN` on an embedded child blob, `SYS_WAIT` for its
+  exit (7), then exits 7 itself.
 - `run()` masks the LAPIC timer and disables interrupts before page-table
   work, maps the pages into the cloned user PML4, sets `kernel_rsp` and
   `TSS.RSP0` from `sched::current_stack_top()`, arms `TEST_EXIT_ARMED`,

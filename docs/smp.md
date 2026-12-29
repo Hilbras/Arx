@@ -2,8 +2,8 @@
 
 The BSP discovers CPUs through ACPI MADT, brings secondary CPUs online with
 INIT-SIPI-SIPI, and each CPU runs its own scheduler loop: per-CPU runqueues
-in `sched.rs`, an idle task on every AP, and `CPU_ANY` tasks that can run on
-or be stolen by any online CPU.
+(protected by per-CPU locks, no global scheduler lock), an idle task on every
+AP, and `CPU_ANY` tasks that can run on or be stolen by any online CPU.
 
 ## ACPI discovery (`src/acpi.rs`)
 
@@ -93,13 +93,16 @@ wedges the BSP, so AP scheduling is cooperative. AP workers must yield.
 
 ## Per-CPU scheduler summary
 
-- `SchedState.queues[cpu]` and `current[cpu]` hold each CPU's runnable
-  SlotIds and running task; `MAX_CPUS = 32`.
+- `CpuSched` (`CPUS[cpu]` mutex) holds each CPU's queue, `current` task and
+  `pending_prev` handoff slot; `MAX_CPUS = 32`.
 - `spawn_any`/`spawn_with_arg_any` place tasks on the least-loaded online CPU;
   pinned spawns stay on CPU 0.
-- Idle CPUs steal `Ready` `CPU_ANY` or CPU-affine tasks from other queues.
-- `PerCpu.in_sched` and `PerCpu.current_task` make scheduler state per-CPU;
-  the arena and queues remain behind one global `SCHED` spinlock.
+- Idle CPUs steal `Ready` `CPU_ANY` or CPU-affine tasks by locking one victim
+  queue at a time (no nested CPU locks).
+- `PerCpu.in_sched` and `PerCpu.current_task` make scheduler flags per-CPU.
+- A leaving task stays in `pending_prev` until the newly resumed task calls
+  `finish_handoff()`, so a remote CPU can never steal a task before
+  `switch_to` saves its `rsp`.
 - `CPUS_ONLINE` is an `AtomicU32` used by T9/T17.
 - `BSP_PML4` stores the BSP's PML4 physical address as `u32` (frames fit
   below 4 GiB in QEMU configurations).
@@ -108,12 +111,13 @@ wedges the BSP, so AP scheduling is cooperative. AP workers must yield.
 
 - **T9** — AP bring-up (`CPUS_ONLINE >= 2`).
 - **T17** — four `spawn_any` workers record their `cpu_id`; both CPU 0 and
-  CPU 1 must make progress (`cpu_mask == 0x3`), then stop on `STOP`.
+  CPU 1 must make progress (`cpu_mask == 0x3`), then all four must report
+  `DONE` after `STOP` (`done == 4`), exercising Finished-task handoff.
 
 ## Next steps
 
 1. Give the AP its own timer (carefully, given TCG timing) so AP tasks are
    preemptible rather than cooperative.
-2. Move the per-CPU queues out of the global `SCHED` lock (per-CPU locks,
-   migration-safe stealing, load metrics).
+2. Reduce cross-CPU stealing traffic and add load metrics; move serial output
+   behind a lock; add RCU-style read-mostly structures where needed.
 3. Add CPU hotplug/topology awareness (NUMA placement).

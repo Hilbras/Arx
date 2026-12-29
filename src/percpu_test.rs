@@ -7,6 +7,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 static CPU_MASK: AtomicU64 = AtomicU64::new(0);
 static WORK: AtomicU64 = AtomicU64::new(0);
+static DONE: AtomicU64 = AtomicU64::new(0);
 static STOP: AtomicBool = AtomicBool::new(false);
 
 fn worker() {
@@ -16,12 +17,14 @@ fn worker() {
         WORK.fetch_add(1, Ordering::Relaxed);
         crate::sched::sched_yield();
     }
+    DONE.fetch_add(1, Ordering::SeqCst);
 }
 
 pub fn run() {
     kprintln!("T17 spawning CPU-agnostic scheduler workers...");
     CPU_MASK.store(0, Ordering::SeqCst);
     WORK.store(0, Ordering::SeqCst);
+    DONE.store(0, Ordering::SeqCst);
     STOP.store(false, Ordering::SeqCst);
     for _ in 0..4 {
         crate::sched::spawn_any(worker);
@@ -38,18 +41,22 @@ pub fn run() {
         crate::sched::sched_yield();
     }
     STOP.store(true, Ordering::SeqCst);
-    // Give the workers a few yields to observe STOP and exit.
-    for _ in 0..64 {
+    // Workers must terminate (task_finish_current + Finished-task handoff).
+    let mut drains = 0u64;
+    while DONE.load(Ordering::SeqCst) < 4 && drains < 1_000_000 {
+        drains += 1;
         crate::sched::sched_yield();
     }
 
     let mask = CPU_MASK.load(Ordering::SeqCst);
     let work = WORK.load(Ordering::SeqCst);
-    kprintln!("T17 cpu_mask={:#x} work={} spins={}", mask, work, spins);
+    let done = DONE.load(Ordering::SeqCst);
+    kprintln!("T17 cpu_mask={:#x} work={} done={} spins={}", mask, work, done, spins);
     crate::test::check(
         (mask & 0b11) == 0b11,
         "T17 workers did not run on both CPUs",
     );
     crate::test::check(work >= 20, "T17 workers made too little progress");
+    crate::test::check(done == 4, "T17 workers did not finish");
     kprintln!("T17 per-CPU scheduling: PASS");
 }

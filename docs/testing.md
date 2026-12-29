@@ -23,8 +23,8 @@ QEMU exit code 133). `run-tests.sh` asserts exit code 67.
 | T13 | `virtio_blk.rs` | isolated driver task + async `submit`/`wait` completion ring |
 | T14 | `virtio_blk.rs`, `idt.rs` | injected `#PF` in driver task is contained; core survives |
 | T15 | `process.rs`, `process_test.rs` | user process created in own PML4 runs, exits via `SYS_EXIT(42)`, wait/reap returns 42 |
-| T16 | `process.rs`, `process_test.rs` | user process `SYS_SPAWN`s a child blob, `SYS_WAIT` returns 7, parent exits 7 |
-| T17 | `percpu_test.rs`, `sched.rs` | four `spawn_any` workers run on both CPU 0 and CPU 1 (`cpu_mask == 0x3`) and make progress |
+| T16 | `process.rs`, `process_test.rs` | user process `SYS_SPAWN`s a child blob, `SYS_WAIT` returns 7, parent exits 7 (boxed `Process` keeps BTreeMap inserts off the 32 KiB stack) |
+| T17 | `percpu_test.rs`, `sched.rs` | four `spawn_any` workers run on both CPU 0 and CPU 1 (`cpu_mask == 0x3`), and all four finish after `STOP` (`done == 4`) |
 
 A normal boot runs T1–T6 in `run_self_tests`, then continues from the T6
 exception handler into T7–T9, T12–T14, T10, T15, T16, T17, and T11. T11 exits
@@ -92,8 +92,8 @@ TERM (`SOAK_SECONDS`, default 86400). The loop:
 - epoch progress ≥ `2 × elapsed seconds`;
 - log file still being updated within 60 s of QEMU end.
 
-A full 24h run has not yet been recorded to completion; see
-[Roadmap](roadmap.md).
+Short soak smoke runs (60 s and 120 s) pass; a full 24h run has not yet been
+recorded to completion; see [Roadmap](roadmap.md).
 
 ## Exit codes
 

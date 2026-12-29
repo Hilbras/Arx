@@ -25,21 +25,23 @@ throughput.
 
 ## Performance levers (implemented vs planned)
 
-1. **Scheduler** — implemented: per-CPU round-robin runqueues with affinity and
-   idle stealing, preemptive BSP ticks, cooperative AP scheduling, 32 KiB task
-   stacks. One global `SCHED` lock still spans the queues. Planned: AP timer,
-   per-CPU locks, topology/NUMA placement.
+1. **Scheduler** — implemented: per-CPU round-robin runqueues behind per-CPU
+   locks with affinity, idle stealing, and a switch handoff protocol;
+   preemptive BSP ticks, cooperative AP scheduling, 32 KiB task stacks.
+   Planned: AP timer, topology/NUMA placement.
 2. **Memory manager** — implemented: 4 KiB frame bitmap, page tables, free-list
    heap, demand faults. Planned: slab/size-class allocator, huge pages.
 3. **Syscall/IPC path** — implemented: syscall/sysret gate and SPSC shared rings.
    Planned: true batched wakeups, fewer traps per message.
-4. **Locking & concurrency** — gap: scheduler and serial share global locks.
-   Planned: per-CPU data, RCU-style read-mostly structures, no global hot locks.
+4. **Locking & concurrency** — implemented: per-CPU scheduler locks and
+   PerCpu flags; switch handoff prevents premature stealing. Remaining: serial
+   output lock, heap allocator lock, RCU-style read-mostly structures.
 5. **I/O stack** — implemented: legacy virtio-blk split virtqueue, shared guest
    frames, async submit/wait rings. Planned: interrupt coalescing, zero-copy
    user buffers.
-6. **Cache locality** — PerCpu is 64-byte aligned. Planned: cache-line-padded
-   ring indices, prefetch-friendly layouts, false-sharing avoidance beyond rings.
+6. **Cache locality** — PerCpu is 64-byte aligned and 64 bytes. Planned:
+   cache-line-padded ring indices, prefetch-friendly layouts, false-sharing
+   avoidance beyond rings.
 
 ## Toolchain
 
@@ -59,10 +61,9 @@ self-tests gate every milestone; measured numbers are recorded in `.tmp/`.
 - **M1 — Boot skeleton.** `no_std` kernel boots under QEMU, prints to serial. Done.
 - **M2 — Memory.** Physical frame allocator, virtual paging, heap allocator. Done.
 - **M3 — Scheduler.** IDT, exceptions, LAPIC timer, preemptive task switching. Done.
-- **M4 — SMP.** MADT parse, AP bring-up, 2 CPUs online, per-CPU scheduler
-  queues with `spawn_any`/stealing and AP idle tasks. Done. AP tasks are
-  cooperative and one global `SCHED` lock remains; an AP timer and per-CPU
-  locks remain future work.
+- **M4 — SMP.** MADT parse, AP bring-up, 2 CPUs online, per-CPU locked
+  scheduler queues with `spawn_any`/stealing and AP idle tasks. Done. AP tasks
+  are cooperative and an AP timer remains future work.
 - **M5 — IPC/syscalls.** syscall/sysret gate, user-mode test task, SPSC rings,
   measured IPC round-trip. Done.
 - **M6 — Driver framework.** Isolated virtio-blk task, async block API,

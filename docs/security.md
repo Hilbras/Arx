@@ -34,7 +34,8 @@ applied after the audit, and what is still open.
    `SYS_WAIT` blocks for its exit code, `SYS_EXIT(a1)` exits the caller.
    T15/T16 verify process lifecycle and nested spawn/wait. Syscall frames are
    built on the per-task kernel stack (32 KiB), so yielding in a syscall
-   cannot clobber another task's user context.
+   cannot clobber another task's user context. `Process` values are boxed in
+   `PROCS`, so BTreeMap insertion does not overflow the kernel stack.
 6. **Driver private page tables.** T13 spawns the block driver with
    `clone_current_pml4_deep()` — every non-huge page-table level is a private
    copy, so driver page-table mutations cannot affect the core.
@@ -48,6 +49,12 @@ applied after the audit, and what is still open.
 10. **PVH validation.** `boot::parse` checks magic, version ≤ 1, identity-map
     bounds/alignment for boot info and memmap, entries ≤ 128, and overflow-safe
     region ranges (the PVH ABI has no checksum field).
+11. **Per-CPU scheduler locks + switch handoff.** Each CPU's queue/current is
+    protected by its own mutex (no global scheduler lock). A task that yields
+    stays in `pending_prev` until the newly resumed task calls
+    `finish_handoff()`, so another CPU cannot steal it before `switch_to`
+    saves its `rsp`; `kill_task` only removes queued `Ready` tasks, never a
+    task currently running on another CPU.
 
 ## Remaining gaps
 
@@ -57,7 +64,8 @@ applied after the audit, and what is still open.
 - Process manager is minimal: `SYS_SPAWN` copies a code blob, no full
   fork/exec memory copy; process tasks are pinned to CPU 0. Reap frees user
   data frames and the process's private page-table frames.
-- Per-CPU runqueues exist, but scheduling state still shares one global
-  `SCHED` spinlock and AP tasks are cooperative (no AP timer).
+- Scheduler queues use per-CPU locks, but AP tasks are cooperative (no AP
+  timer), process tasks are pinned to CPU 0, and the kernel heap/serial console
+  still use global locks.
 - IPC rings are per-process fixed 64-entry arrays (not capability handles);
   there is no cross-process send syscall.

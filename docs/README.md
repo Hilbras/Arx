@@ -51,6 +51,7 @@ working plan, benchmark logs, soak/test timing logs, and the AI handoff memory
 - M7 has benchmark results and soak tooling; a 120 s soak smoke run passed,
   but the recorded 24-hour soak log does not contain a final completion marker,
   so M7 should be treated as pending final verification.
-- Per-CPU scheduler queues are implemented; APs run `spawn_any` tasks
-  cooperatively alongside a per-CPU idle task, while the scheduler lock remains
-  global and APs have no timer. See [SMP](smp.md) and [Roadmap](roadmap.md).
+- Per-CPU scheduler queues use per-CPU locks (no global scheduler lock) with a
+  switch handoff protocol; APs run `spawn_any` tasks cooperatively alongside a
+  per-CPU idle task, and APs have no timer yet. See [SMP](smp.md) and
+  [Roadmap](roadmap.md).

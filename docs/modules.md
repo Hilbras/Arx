@@ -23,9 +23,9 @@
 | `preempt.rs` | Timer trap frame, naked ISR stub, `timer_c`, `TIMER_TICKS` |
 | `preempt_test.rs` | T8 (preemption) and T9 (multi-CPU) self-tests |
 | `percpu_test.rs` | T17 per-CPU scheduler workers across online CPUs |
-| `sched.rs` | Task arena, kernel stacks, per-CPU runqueues/affinity/stealing, preemption, kill |
+| `sched.rs` | `Arc<Task>` kernel stacks, per-CPU locked queues/affinity/stealing, switch handoff, preemption, kill |
 | `syscall.rs` | `syscall`/`sysret` entry, MSR setup, dispatcher, `jump_to_user` |
-| `process.rs` | Process manager: per-process PML4, state/exit code, per-process IPC rings, wait/reap |
+| `process.rs` | Process manager: boxed `Process` map, per-process PML4, state/exit code, per-process IPC rings, wait/reap |
 | `process_test.rs` | T15 (process lifecycle) and T16 (user `SYS_SPAWN`/`SYS_WAIT`) |
 | `user_test.rs` | T11: CPL=3 code blob, user page mapping, pointer-range guard |
 | `ipc.rs` | `Msg`, SPSC `Ring<N>`, kernel/user rings, T10 benchmark |

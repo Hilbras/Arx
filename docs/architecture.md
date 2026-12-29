@@ -77,12 +77,12 @@ With `--features soak` it enters the soak loop instead of the user task.
 
 ## Current limitations (summary)
 
-- Per-CPU runqueues exist and APs schedule `spawn_any` tasks (cooperatively,
-  no AP timer), but the arena and queues remain behind one global scheduler
-  spinlock (see [SMP](smp.md)).
+- Per-CPU runqueues use per-CPU locks (`CPUS[cpu]`) with a switch handoff
+  protocol; AP tasks are cooperative (no AP timer), and process tasks are
+  pinned to CPU 0 (see [SMP](smp.md)).
 - Process manager is minimal: kernel create/start/wait/reap plus user
-  `SYS_SPAWN`/`SYS_WAIT`/`SYS_EXIT`; no fork/exec; process tasks are pinned
-  to CPU 0.
+  `SYS_SPAWN`/`SYS_WAIT`/`SYS_EXIT`; no fork/exec. `Process` values are boxed
+  in the process map to keep BTreeMap insertion off the kernel stack.
 - Heap is a first-fit free-list, not a slab allocator.
 - No network driver; virtio-blk is legacy PCI I/O port based.
 - `map_page` supports 4 KiB leaves and splits 2 MiB huge pages on demand.

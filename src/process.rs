@@ -2,6 +2,7 @@
 //! a scheduler task and an exit status. Lifecycle: create -> start -> SYS_EXIT
 //! (or SYS_TEST_EXIT for T11) -> wait -> reap.
 
+use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use crate::paging::{PageManager, PFlags};
 use crate::ipc::{Msg, Ring};
@@ -35,7 +36,7 @@ pub struct Process {
     ipc_to_kernel: Ring<64>,
 }
 
-static PROCS: Mutex<BTreeMap<u64, Process>> = Mutex::new(BTreeMap::new());
+static PROCS: Mutex<BTreeMap<u64, Box<Process>>> = Mutex::new(BTreeMap::new());
 static NEXT_PID: AtomicU64 = AtomicU64::new(1);
 
 /// Create a process from a user code blob (max one page). Maps code RX,
@@ -64,9 +65,11 @@ pub fn create(code: &[u8]) -> Option<u64> {
             return None;
         }
         let pid = NEXT_PID.fetch_add(1, Ordering::SeqCst);
+        // Box the value: BTreeMap insertion would otherwise copy the ~2 KiB
+        // Process (two 64-entry rings) on the kernel stack and overflow 32 KiB.
         PROCS.lock().insert(
             pid,
-            Process {
+            Box::new(Process {
                 pid,
                 pml4,
                 state: ProcState::Ready,
@@ -78,7 +81,7 @@ pub fn create(code: &[u8]) -> Option<u64> {
                 msg_frame: msg_f,
                 ipc_to_user: Ring::new(),
                 ipc_to_kernel: Ring::new(),
-            },
+            }),
         );
         Some(pid)
     }
