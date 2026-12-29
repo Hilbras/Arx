@@ -25,8 +25,10 @@ throughput.
 
 ## Performance levers (implemented vs planned)
 
-1. **Scheduler** — implemented: global FIFO runqueue under a mutex, preemptive
-   ticks, 16 KiB task stacks. Planned: per-CPU runqueues, topology/NUMA placement.
+1. **Scheduler** — implemented: per-CPU round-robin runqueues with affinity and
+   idle stealing, preemptive BSP ticks, cooperative AP scheduling, 32 KiB task
+   stacks. One global `SCHED` lock still spans the queues. Planned: AP timer,
+   per-CPU locks, topology/NUMA placement.
 2. **Memory manager** — implemented: 4 KiB frame bitmap, page tables, free-list
    heap, demand faults. Planned: slab/size-class allocator, huge pages.
 3. **Syscall/IPC path** — implemented: syscall/sysret gate and SPSC shared rings.
@@ -57,9 +59,10 @@ self-tests gate every milestone; measured numbers are recorded in `.tmp/`.
 - **M1 — Boot skeleton.** `no_std` kernel boots under QEMU, prints to serial. Done.
 - **M2 — Memory.** Physical frame allocator, virtual paging, heap allocator. Done.
 - **M3 — Scheduler.** IDT, exceptions, LAPIC timer, preemptive task switching. Done.
-- **M4 — SMP.** MADT parse, AP bring-up, 2 CPUs online. Done. Per-CPU
-  runqueues and load balancing remain future work; scheduler still uses one
-  global queue.
+- **M4 — SMP.** MADT parse, AP bring-up, 2 CPUs online, per-CPU scheduler
+  queues with `spawn_any`/stealing and AP idle tasks. Done. AP tasks are
+  cooperative and one global `SCHED` lock remains; an AP timer and per-CPU
+  locks remain future work.
 - **M5 — IPC/syscalls.** syscall/sysret gate, user-mode test task, SPSC rings,
   measured IPC round-trip. Done.
 - **M6 — Driver framework.** Isolated virtio-blk task, async block API,

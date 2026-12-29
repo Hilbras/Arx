@@ -1,7 +1,9 @@
 # SMP
 
-SMP support is deliberately minimal: the BSP brings secondary CPUs online, they
-increment an online counter, and halt. All scheduling remains on the BSP.
+The BSP discovers CPUs through ACPI MADT, brings secondary CPUs online with
+INIT-SIPI-SIPI, and each CPU runs its own scheduler loop: per-CPU runqueues
+in `sched.rs`, an idle task on every AP, and `CPU_ANY` tasks that can run on
+or be stolen by any online CPU.
 
 ## ACPI discovery (`src/acpi.rs`)
 
@@ -27,17 +29,22 @@ pub struct PerCpu {
     pub lapic: u64,
     pub kernel_rsp: u64,
     pub scratch_rsp: u64,
+    pub current_task: u64,
+    pub in_sched: u8,
 }
 ```
 
 - `init_bsp()` allocates a `PerCpu` and writes it to `IA32_GS_BASE`
   (`MSR 0xC0000101`); `this_cpu()` reads GS base again via `rdmsr`.
+- Helpers: `cpu_id()`, `set_kernel_rsp()`, `set_current_task()/current_task()`,
+  `set_in_sched()/in_sched()`.
 - Per-CPU slots live in a fixed low-memory pool at `0x6000 + n*64`
   (`size_of::<PerCpu>()` stride, `0x6000..0x6f00`, up to 60 CPUs; low memory
   is RW+NX after `harden::lock_image`).
 - `OFF_KERNEL_RSP` and `OFF_SCRATCH_RSP` are `offset_of!` constants used by
-  the syscall stub. `kernel_rsp` and `TSS.RSP0` are updated on every task
-  switch (`sched::set_active_stack`); user context lives on the kernel stack.
+  the syscall stub. `kernel_rsp` and `PerCpu.current_task` are updated on
+  every task switch (`sched::set_active_stack`); `TSS.RSP0` is updated for
+  CPU 0 only. User context lives on the per-task kernel stack.
 
 ## AP bring-up
 
@@ -75,24 +82,38 @@ segment and the second (after `EFER.LME`+paging) targets the 64-bit one.
 ### `ap_main`
 
 - Increments `CPUS_ONLINE` (initial value 1 for the BSP).
-- Halts forever in a `hlt` loop. It does not install an IDT, does not arm its
-  timer, and does not touch the scheduler.
+- Loads the kernel GDT (`smp::load_kernel_gdt()`), the shared IDT
+  (`idt::load()`), and enables SMEP/SMAP (`cpu::init()`).
+- Calls `sched::ap_start()`: creates the CPU-affine `ap_idle` task and switches
+  into it. The idle loop spins briefly and calls `sched_yield()`, picking up
+  `spawn_any` tasks assigned to or stolen onto this CPU.
 
-Project notes record that the AP timer was removed because QEMU TCG runs the
-AP LAPIC timer ~1000× too fast and wedges the BSP; also, `lidt` on the AP
-interfered with the BSP's T8 test.
+There is no AP timer: QEMU TCG runs the AP LAPIC timer ~1000× too fast and
+wedges the BSP, so AP scheduling is cooperative. AP workers must yield.
 
-## Current limits
+## Per-CPU scheduler summary
 
-- One global runqueue (`SCHED`); per-CPU runqueues are not implemented.
-- APs do not execute tasks or participate in load balancing.
-- `CPUS_ONLINE` is an `AtomicU32` used by T9.
+- `SchedState.queues[cpu]` and `current[cpu]` hold each CPU's runnable
+  SlotIds and running task; `MAX_CPUS = 32`.
+- `spawn_any`/`spawn_with_arg_any` place tasks on the least-loaded online CPU;
+  pinned spawns stay on CPU 0.
+- Idle CPUs steal `Ready` `CPU_ANY` or CPU-affine tasks from other queues.
+- `PerCpu.in_sched` and `PerCpu.current_task` make scheduler state per-CPU;
+  the arena and queues remain behind one global `SCHED` spinlock.
+- `CPUS_ONLINE` is an `AtomicU32` used by T9/T17.
 - `BSP_PML4` stores the BSP's PML4 physical address as `u32` (frames fit
   below 4 GiB in QEMU configurations).
 
+## Verified by tests
+
+- **T9** — AP bring-up (`CPUS_ONLINE >= 2`).
+- **T17** — four `spawn_any` workers record their `cpu_id`; both CPU 0 and
+  CPU 1 must make progress (`cpu_mask == 0x3`), then stop on `STOP`.
+
 ## Next steps
 
-1. Give the AP an IDT and its own timer (carefully, given TCG timing).
-2. Add per-CPU runqueues hanging off `PerCpu` with a shared task list and
-   atomic stealing.
-3. Extend T9 to assert both CPUs make concurrent scheduling progress.
+1. Give the AP its own timer (carefully, given TCG timing) so AP tasks are
+   preemptible rather than cooperative.
+2. Move the per-CPU queues out of the global `SCHED` lock (per-CPU locks,
+   migration-safe stealing, load metrics).
+3. Add CPU hotplug/topology awareness (NUMA placement).

@@ -1,25 +1,28 @@
-//! Tasks, kernel stacks, context switching, and the preemptive scheduler.
+//! Tasks, kernel stacks, context switching, and per-CPU round-robin scheduling.
 //!
-//! Design: every task lives in an arena (SlotId -> Box<Task>) so pointers into
-//! tasks stay valid without hand-rolled pinning. The run queue holds SlotIds
-//! (FIFO round-robin). `current` is the scheduled task's SlotId. Context switch
-//! saves callee-saved regs + rsp into Task.rsp via switch_to (task_switch.s).
+//! Every task lives in an arena (`BTreeMap<SlotId, Box<Task>>`). Each CPU has
+//! its own FIFO run queue (`queues[cpu]`) holding SlotIds; the running task
+//! stays in its CPU's queue marked Running. `spawn_any` places a task on the
+//! least-loaded online CPU; idle CPUs steal Ready `CPU_ANY` tasks from other
+//! queues. Default `spawn` pins to BSP (CPU 0) so single-CPU tests and user
+//! process transitions stay deterministic.
 //!
-//! New-task stacks are built so the first switch lands in `task_entry`
-//! trampoline with the fn pointer in R12 (callee-saved, survives the switch).
-//! When a task fn returns, the trampoline marks Finished and yields; finished
-//! tasks are reaped (Box dropped) by the scheduler loop.
-//!
-//! Preemption: LAPIC timer vector 32 ISR force-yields. Single-core for M3;
-//! M4 moves the queue into per-CPU structures.
+//! Preemption: the BSP LAPIC timer vector 32 force-yields via `preempt_tick`.
+//! APs run cooperatively (no AP timer); each AP runs an idle task that yields
+//! repeatedly and picks up any `spawn_any` task placed on or stolen into its
+//! queue.
 
 use core::arch::asm;
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use crate::spin::Mutex;
+use crate::smp;
 
 pub const KERNEL_STACK_SIZE: usize = 32 * 1024;
+pub const MAX_CPUS: usize = 32;
+/// Affinity value meaning "any online CPU".
+pub const CPU_ANY: u32 = u32::MAX;
 
 extern "C" {
     fn switch_to(prev: *mut Task, next: *mut Task);
@@ -42,6 +45,7 @@ pub struct Task {
     pub state: TaskState,
     pub stack: Box<[u8]>,
     pub ticks: u64,
+    pub affinity: u32,
 }
 
 // Compile-time guards for the assembly contract: rsp at 8, pml4 at 16.
@@ -50,76 +54,127 @@ const _: () = assert!(core::mem::offset_of!(Task, pml4) == 16);
 
 type SlotId = u64;
 
-/// Point syscall kernel stack and TSS.RSP0 at the task being switched to.
-fn set_active_stack(t: &Task) {
+fn cpu_index() -> usize {
+    let c = smp::cpu_id() as usize;
+    if c < MAX_CPUS { c } else { 0 }
+}
+
+/// Point syscall kernel stack / TSS.RSP0 at the task being switched to.
+fn set_active_stack(cpu: usize, t: &Task) {
     let top = t.stack.as_ptr() as u64 + t.stack.len() as u64;
     unsafe {
-        crate::smp::set_kernel_rsp(top);
-        crate::gdt::set_rsp0(top);
+        smp::set_kernel_rsp(top);
+        if cpu == 0 {
+            crate::gdt::set_rsp0(top);
+        }
     }
+    smp::set_current_task(t.id);
 }
 
 struct SchedState {
     arena: BTreeMap<SlotId, Box<Task>>,
-    queue: Vec<SlotId>, // Ready SlotIds in round-robin order
-    current: Option<SlotId>,
+    queues: [Vec<SlotId>; MAX_CPUS],
+    current: [Option<SlotId>; MAX_CPUS],
     next_id: u64,
+    rr: usize,
 }
 
 static SCHED: Mutex<SchedState> = Mutex::new(SchedState {
     arena: BTreeMap::new(),
-    queue: Vec::new(),
-    current: None,
+    queues: [const { Vec::new() }; MAX_CPUS],
+    current: [None; MAX_CPUS],
     next_id: 1,
+    rr: 0,
 });
 
-/// Stored by task_entry trampoline: the SlotId of the currently-running task,
-/// so the trampoline can mark the right task finished (it has no args).
-static CURRENT_SLOT: Mutex<Option<SlotId>> = Mutex::new(None);
+/// Diagnostic: whether a CPU currently holds the SCHED lock.
+pub static SCHED_LOCK_HELD: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
 
-pub fn spawn(f: fn()) -> u64 {
-    let pml4 = crate::paging::current_pml4();
-    spawn_with_pml4(f, pml4)
+fn insert_task(s: &mut SchedState, t: Box<Task>) -> u64 {
+    let id = t.id;
+    let online = smp::CPUS_ONLINE.load(core::sync::atomic::Ordering::SeqCst).clamp(1, MAX_CPUS as u32) as usize;
+    let home = if t.affinity == CPU_ANY {
+        let start = s.rr % online;
+        let mut best = start;
+        let mut best_len = usize::MAX;
+        for off in 0..online {
+            let c = (start + off) % online;
+            let l = s.queues[c].len();
+            if l < best_len {
+                best = c;
+                best_len = l;
+            }
+        }
+        s.rr = (best + 1) % online;
+        best
+    } else {
+        let c = t.affinity as usize;
+        if c < online { c } else { 0 }
+    };
+    s.arena.insert(id, t);
+    s.queues[home].push(id);
+    id
 }
 
-/// Spawn a task with an explicit top-level page table. The context switch
-/// loads this PML4, so a driver can run in its own address space.
+/// Default spawn: pinned to BSP (CPU 0) for deterministic single-CPU tests and
+/// user/process transitions.
+pub fn spawn(f: fn()) -> u64 {
+    let mut s = SCHED.lock();
+    let id = s.next_id;
+    s.next_id += 1;
+    let t = Task::spawn(id, f, crate::paging::current_pml4(), 0);
+    insert_task(&mut s, t)
+}
+
+/// Spawn a task that may run on any online CPU (placed on the least-loaded).
+pub fn spawn_any(f: fn()) -> u64 {
+    let mut s = SCHED.lock();
+    let id = s.next_id;
+    s.next_id += 1;
+    let t = Task::spawn(id, f, crate::paging::current_pml4(), CPU_ANY);
+    insert_task(&mut s, t)
+}
+
+/// Spawn a task with an explicit top-level page table (BSP affinity).
 pub fn spawn_with_pml4(f: fn(), pml4: u64) -> u64 {
     let mut s = SCHED.lock();
     let id = s.next_id;
     s.next_id += 1;
-    let t = Task::spawn(id, f, pml4);
-    s.arena.insert(id, t);
-    s.queue.push(id);
-    id
+    let t = Task::spawn(id, f, pml4, 0);
+    insert_task(&mut s, t)
 }
 
-/// Spawn a task taking one u64 argument, on the current PML4.
+/// Spawn a task taking one u64 argument, on the current PML4 (BSP affinity).
 pub fn spawn_with_arg(f: fn(u64), arg: u64) -> u64 {
     spawn_with_arg_pml4(f, arg, crate::paging::current_pml4())
 }
 
-/// Spawn a task taking one u64 argument, with an explicit PML4.
+/// Spawn a task taking one u64 argument, with an explicit PML4 (BSP affinity).
 pub fn spawn_with_arg_pml4(f: fn(u64), arg: u64, pml4: u64) -> u64 {
     let mut s = SCHED.lock();
     let id = s.next_id;
     s.next_id += 1;
-    let t = Task::spawn_arg(id, f, arg, pml4);
-    s.arena.insert(id, t);
-    s.queue.push(id);
-    id
+    let t = Task::spawn_arg(id, f, arg, pml4, 0);
+    insert_task(&mut s, t)
+}
+
+/// Spawn a task taking one u64 argument, runnable on any online CPU.
+pub fn spawn_with_arg_any(f: fn(u64), arg: u64) -> u64 {
+    let mut s = SCHED.lock();
+    let id = s.next_id;
+    s.next_id += 1;
+    let t = Task::spawn_arg(id, f, arg, crate::paging::current_pml4(), CPU_ANY);
+    insert_task(&mut s, t)
 }
 
 impl Task {
     /// Build a fresh kernel stack matching task_switch.s's saved-register
     /// image, so the first switch_to rets into task_entry with the fn
     /// pointer in R12 (switch_to pops r12 from the image).
-    fn spawn(id: u64, f: fn(), pml4: u64) -> Box<Task> {
+    fn spawn(id: u64, f: fn(), pml4: u64, affinity: u32) -> Box<Task> {
         let mut stack = alloc::vec![0u8; KERNEL_STACK_SIZE].into_boxed_slice();
         let top = stack.as_mut_ptr() as u64 + KERNEL_STACK_SIZE as u64;
-
-        // Image (ascending addresses), matching switch_to's pops:
-        //   rbx, rbp, r15, r14, r13, r12, [retaddr = task_entry]
         let entry = ((top - 8) & !0xF) as *mut u64;
         unsafe {
             // switch_to pops ascending: r12, r13, r14, r15, rbp, rbx, retaddr.
@@ -131,7 +186,7 @@ impl Task {
             slot(24).write_volatile(0);         // r15
             slot(16).write_volatile(0);         // rbp
             slot(8).write_volatile(0);          // rbx
-            entry.write_volatile(task_entry as u64); // retaddr
+            entry.write_volatile(task_entry as u64);
         }
         Box::new(Task {
             id,
@@ -140,11 +195,12 @@ impl Task {
             state: TaskState::Ready,
             stack,
             ticks: 0,
+            affinity,
         })
     }
 
     /// Same as `spawn` but carries one argument in r13 for task_entry_arg.
-    fn spawn_arg(id: u64, f: fn(u64), arg: u64, pml4: u64) -> Box<Task> {
+    fn spawn_arg(id: u64, f: fn(u64), arg: u64, pml4: u64, affinity: u32) -> Box<Task> {
         let mut stack = alloc::vec![0u8; KERNEL_STACK_SIZE].into_boxed_slice();
         let top = stack.as_mut_ptr() as u64 + KERNEL_STACK_SIZE as u64;
         let entry = ((top - 8) & !0xF) as *mut u64;
@@ -165,11 +221,25 @@ impl Task {
             state: TaskState::Ready,
             stack,
             ticks: 0,
+            affinity,
         })
     }
 }
 
-/// Entry trampoline for tasks with one argument (r13).
+#[unsafe(naked)]
+unsafe extern "C" fn task_entry() -> ! {
+    core::arch::naked_asm!(
+        "push r12",
+        "mov rdi, r12",
+        "call {run}",
+        "call {finish}",
+        "1: hlt",
+        "jmp 1b",
+        run = sym task_run,
+        finish = sym task_finish_current,
+    );
+}
+
 #[unsafe(naked)]
 unsafe extern "C" fn task_entry_arg() -> ! {
     core::arch::naked_asm!(
@@ -185,43 +255,22 @@ unsafe extern "C" fn task_entry_arg() -> ! {
     );
 }
 
+extern "C" fn task_run(f: fn()) {
+    unsafe { asm!("sti", options(nomem, nostack, preserves_flags)) };
+    f();
+}
+
 extern "C" fn task_run_arg(f: fn(u64), arg: u64) {
     unsafe { asm!("sti", options(nomem, nostack, preserves_flags)) };
     f(arg);
 }
 
-/// Trampoline: switch_to rets here on a task's first scheduling. R12 holds
-/// the fn pointer (stashed in the initial image by spawn). Calls it, then
-/// marks this task finished and yields — Finished tasks are never resumed.
-#[unsafe(naked)]
-unsafe extern "C" fn task_entry() -> ! {
-    core::arch::naked_asm!(
-        "push r12",             // align: pass fn ptr as first arg via register ABI
-        "mov rdi, r12",
-        "call {run}",
-        "call {finish}",
-        "1: hlt",
-        "jmp 1b",
-        run = sym task_run,
-        finish = sym task_finish_current,
-    );
-}
-
-extern "C" fn task_run(f: fn()) {
-    // New tasks inherit IF=0 from the cli'd switch; re-establish the
-    // tasks-run-interruptible invariant before user code.
-    unsafe { asm!("sti", options(nomem, nostack, preserves_flags)) };
-    f();
-}
-
-/// Naked entry for vector 32.
+/// Legacy vector-32 timer ISR (preempt.rs timer_stub is the active one).
 #[unsafe(naked)]
 unsafe extern "C" fn timer_isr() -> ! {
     core::arch::naked_asm!(
-        // No error code; CPU pushed [rip][cs][rflags]. M3: count ticks and
-        // EOI, then iretq — preemption is exercised cooperatively for now.
         "call {body}",
-        "add rsp, 24",        // discard CPU frame (rip, cs, rflags)
+        "add rsp, 24",
         "iretq",
         body = sym timer_tick_count,
     );
@@ -233,27 +282,17 @@ extern "C" fn timer_tick_count() {
 
 pub static TICKS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
-/// Set while any task is inside a scheduler-critical section (holding SCHED
-/// or CURRENT_SLOT with interrupts off). The timer ISR checks it: preemption
-/// inside a critical section would deadlock on the SCHED lock (the holder is
-/// interrupted and cannot release until the ISR returns).
-static IN_SCHED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-/// SMP diagnostic: whether the BSP currently holds the SCHED lock.
-pub static SCHED_LOCK_HELD: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-/// SMP diagnostic: the current scheduled task id (0 = none).
-pub static CURRENT_TASK_ID: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-
-/// RAII marker for scheduler-critical sections.
+/// RAII marker for scheduler-critical sections, stored per-CPU.
 struct SchedCrit;
 impl SchedCrit {
     fn enter() -> SchedCrit {
-        IN_SCHED.store(true, core::sync::atomic::Ordering::SeqCst);
+        smp::set_in_sched(true);
         SchedCrit
     }
 }
 impl Drop for SchedCrit {
     fn drop(&mut self) {
-        IN_SCHED.store(false, core::sync::atomic::Ordering::SeqCst);
+        smp::set_in_sched(false);
     }
 }
 
@@ -262,7 +301,7 @@ pub fn ticks() -> u64 {
 }
 
 pub fn current_task_id() -> u64 {
-    CURRENT_TASK_ID.load(core::sync::atomic::Ordering::SeqCst)
+    smp::current_task()
 }
 
 /// Mark another task Finished. The next yield reaps its stack; the caller
@@ -285,8 +324,8 @@ pub fn kill_task(id: u64) -> bool {
 /// Finished and switches away; the trap frame is abandoned with the task's
 /// kernel stack, so the handler never returns into the faulting instruction.
 pub fn kill_current_task() -> ! {
-    let slot = *CURRENT_SLOT.lock();
-    if let Some(sid) = slot {
+    let sid = smp::current_task();
+    if sid != 0 {
         let mut s = SCHED.lock();
         if let Some(t) = s.arena.get_mut(&sid) {
             t.state = TaskState::Finished;
@@ -298,11 +337,11 @@ pub fn kill_current_task() -> ! {
     }
 }
 
-/// Top of the currently running task's kernel stack. The syscall handler
-/// switches RSP here (the syscall instruction itself does not change RSP).
+/// Top of the currently running task's kernel stack.
 pub fn current_stack_top() -> u64 {
+    let cpu = cpu_index();
     let s = SCHED.lock();
-    match s.current.and_then(|id| s.arena.get(&id)) {
+    match s.current[cpu].and_then(|id| s.arena.get(&id)) {
         Some(t) => t.stack.as_ptr() as u64 + t.stack.len() as u64,
         None => 0,
     }
@@ -314,9 +353,8 @@ pub fn timer_isr_addr() -> u64 {
 }
 
 extern "C" fn task_finish_current() {
-    // Mark current finished, then yield — never returns to this task.
-    let slot = *CURRENT_SLOT.lock();
-    if let Some(sid) = slot {
+    let sid = smp::current_task();
+    if sid != 0 {
         let mut s = SCHED.lock();
         if let Some(t) = s.arena.get_mut(&sid) {
             t.state = TaskState::Finished;
@@ -325,48 +363,72 @@ extern "C" fn task_finish_current() {
     sched_yield();
 }
 
-/// Yield: schedule the next Ready task. Called from tasks and the timer ISR.
-pub fn sched_yield() {
-    // Critical section covers lock manipulation only; it must END before the
-    // switch — a suspended task holding IN_SCHED deadlocks preemption.
-    let crit = SchedCrit::enter();
-    SCHED_LOCK_HELD.store(true, core::sync::atomic::Ordering::SeqCst);
-    let mut s = SCHED.lock();
-    let cur = s.current;
-
-    // Pick next: rotate queue; skip Finished (reaping them), prefer others.
-    let mut next: Option<SlotId> = None;
+/// Pick the next runnable task for `cpu`: rotate its own queue, reaping stale
+/// Finished entries; if nothing is runnable and `steal` is set, move one Ready
+/// `CPU_ANY` (or CPU-affine to `cpu`) task from another CPU queue.
+fn take_next(s: &mut SchedState, cpu: usize, cur: Option<SlotId>, steal: bool) -> Option<SlotId> {
     let mut reap: Vec<SlotId> = Vec::new();
-    let len = s.queue.len();
+    let mut next = None;
+    let len = s.queues[cpu].len();
     for _ in 0..len {
-        let sid = s.queue.remove(0);
+        let sid = s.queues[cpu].remove(0);
         let state = s.arena.get(&sid).map(|t| t.state).unwrap_or(TaskState::Finished);
         match state {
             TaskState::Ready if Some(sid) != cur => {
+                s.queues[cpu].push(sid);
                 next = Some(sid);
-                s.queue.push(sid); // goes to the back; front is current-if-running
                 break;
             }
-            TaskState::Ready => s.queue.push(sid), // current demoted below
-            TaskState::Finished if Some(sid) == cur => {
-                // A task killed from an exception context is Finished while
-                // still current. Keep its slot until after the switch so
-                // switch_to can save the abandoned trap-frame stack pointer.
-                s.queue.push(sid)
-            }
+            TaskState::Ready => s.queues[cpu].push(sid),
+            TaskState::Finished if Some(sid) == cur => s.queues[cpu].push(sid),
             TaskState::Finished => reap.push(sid),
-            TaskState::Running => s.queue.push(sid), // keep current in queue
+            TaskState::Running => s.queues[cpu].push(sid),
+        }
+    }
+    if next.is_none() && steal {
+        let online = smp::CPUS_ONLINE.load(core::sync::atomic::Ordering::SeqCst).clamp(1, MAX_CPUS as u32) as usize;
+        'outer: for c in 0..online {
+            if c == cpu {
+                continue;
+            }
+            let mut found: Option<(usize, SlotId)> = None;
+            for (i, sid) in s.queues[c].iter().enumerate() {
+                if let Some(t) = s.arena.get(sid) {
+                    if t.state == TaskState::Ready
+                        && (t.affinity == CPU_ANY || t.affinity == cpu as u32)
+                    {
+                        found = Some((i, *sid));
+                        break;
+                    }
+                }
+            }
+            if let Some((i, sid)) = found {
+                s.queues[c].remove(i);
+                s.queues[cpu].push(sid);
+                next = Some(sid);
+                break 'outer;
+            }
         }
     }
     for sid in reap {
         s.arena.remove(&sid);
     }
+    next
+}
+
+/// Yield: schedule the next Ready task on this CPU. Called from tasks.
+pub fn sched_yield() {
+    let cpu = cpu_index();
+    // Critical section covers lock manipulation only; it must END before the
+    // switch — a suspended task holding in_sched deadlocks preemption.
+    let crit = SchedCrit::enter();
+    SCHED_LOCK_HELD.store(true, core::sync::atomic::Ordering::SeqCst);
+    let mut s = SCHED.lock();
+    let cur = s.current[cpu];
+    let next = take_next(&mut s, cpu, cur, true);
 
     match (cur, next) {
         (Some(cs), Some(ns)) if cs != ns => {
-            // Extract raw pointers before dropping the lock: both tasks stay
-            // alive in the arena, so the pointers remain valid across the
-            // switch (single-core: no concurrent access during switch).
             let (prev_ptr, next_ptr) = unsafe {
                 let a = &mut s.arena;
                 let p: &mut Task = a.get_mut(&cs).unwrap();
@@ -376,30 +438,19 @@ pub fn sched_yield() {
                 let pp = &mut *p as *mut Task;
                 let n: &mut Task = a.get_mut(&ns).unwrap();
                 n.state = TaskState::Running;
-                set_active_stack(n);
+                set_active_stack(cpu, n);
                 let np = &mut *n as *mut Task;
                 (pp, np)
             };
-            *CURRENT_SLOT.lock() = Some(ns);
-            s.current = Some(ns);
-            CURRENT_TASK_ID.store(ns, core::sync::atomic::Ordering::SeqCst);
+            s.current[cpu] = Some(ns);
             drop(s);
             SCHED_LOCK_HELD.store(false, core::sync::atomic::Ordering::SeqCst);
-            // Mask interrupts FIRST (a tick between IN_SCHED=false and the
-            // switch would preempt us mid-yield and double-switch), then
-            // clear IN_SCHED, then switch.
             unsafe { asm!("cli", options(nomem, nostack, preserves_flags)) };
-            drop(crit); // IN_SCHED=false before suspension, IF already off
-            unsafe { switch_to(prev_ptr, next_ptr) };
-            // Resumed (cooperatively switched back): tasks always run with
-            // IF=1 outside ISRs — re-enable. (ISR-resumed tasks reach this
-            // line only via cooperative yields made from ISR context, which
-            // the current design does not perform.)
-            unsafe { asm!("sti", options(nomem, nostack, preserves_flags)) };
+            drop(crit);
+            unsafe { switch_to(prev_ptr, next_ptr); }
+            unsafe { asm!("sti", options(nomem, nostack, preserves_flags)); }
         }
         (Some(cs), None) => {
-            // All other tasks are gone. A live caller must keep running; only
-            // a Finished current task (killed from an exception) may idle.
             let live = s
                 .arena
                 .get(&cs)
@@ -407,7 +458,9 @@ pub fn sched_yield() {
                 .unwrap_or(false);
             if live {
                 if let Some(t) = s.arena.get_mut(&cs) {
-                    t.state = TaskState::Running;
+                    if t.state == TaskState::Ready {
+                        t.state = TaskState::Running;
+                    }
                 }
                 drop(s);
                 SCHED_LOCK_HELD.store(false, core::sync::atomic::Ordering::SeqCst);
@@ -417,145 +470,95 @@ pub fn sched_yield() {
             drop(s);
             SCHED_LOCK_HELD.store(false, core::sync::atomic::Ordering::SeqCst);
             unsafe { asm!("sti; hlt", options(nomem, nostack)) };
+            drop(crit);
         }
         (None, Some(ns)) => {
-            // Should not happen after sched_start(); fall back to it anyway.
             let next_ptr = unsafe {
                 let n: &mut Task = s.arena.get_mut(&ns).unwrap();
                 n.state = TaskState::Running;
-                set_active_stack(n);
+                set_active_stack(cpu, n);
                 &mut *n as *mut Task
             };
-            *CURRENT_SLOT.lock() = Some(ns);
-            s.current = Some(ns);
-            CURRENT_TASK_ID.store(ns, core::sync::atomic::Ordering::SeqCst);
+            s.current[cpu] = Some(ns);
             drop(s);
             SCHED_LOCK_HELD.store(false, core::sync::atomic::Ordering::SeqCst);
             drop(crit);
             unsafe { switch_to_boot(next_ptr) };
         }
         _ => {
-            // Nothing else ready: drop the lock and idle briefly.
             drop(s);
             SCHED_LOCK_HELD.store(false, core::sync::atomic::Ordering::SeqCst);
-            unsafe { asm!("sti; hlt", options(nomem, nostack)) };
+            drop(crit);
         }
     }
 }
 
-/// Timer-tick preemption: called from the timer ISR (interrupts off) with a
-/// pointer to the full trapframe on the current task's kernel stack. Chooses
-/// the next Ready task and switch_to's to it. When THIS task is eventually
-/// resumed, control returns here and the ISR pops the trapframe + irets.
+/// Timer-tick preemption: called from the timer ISR on the BSP with a pointer
+/// to the full trapframe on the current task's kernel stack.
 pub fn preempt_tick(_frame: *const crate::preempt::TrapFrame) {
-    // Preempting inside a scheduler-critical section would deadlock on the
-    // SCHED lock; the interrupted task finishes its scheduling operation and
-    // cooperatively yields, so skip this tick.
-    if IN_SCHED.load(core::sync::atomic::Ordering::SeqCst) {
+    if smp::in_sched() {
         return;
     }
+    let cpu = cpu_index();
     SCHED_LOCK_HELD.store(true, core::sync::atomic::Ordering::SeqCst);
     let mut s = SCHED.lock();
-    let cur = match s.current {
+    let cur = match s.current[cpu] {
         Some(c) => c,
         None => {
             SCHED_LOCK_HELD.store(false, core::sync::atomic::Ordering::SeqCst);
-            return; // no current task: nothing to preempt
+            return;
         }
     };
     crate::preempt::TIMER_TICKS.fetch_add(1, core::sync::atomic::Ordering::SeqCst);
     if let Some(t) = s.arena.get_mut(&cur) {
         t.ticks += 1;
     }
-
-    // Pick the next Ready task (round-robin over the queue, skipping cur).
-    // Tasks marked Running in the queue are preempted-but-resumable: eligible
-    // targets. The current task is demoted to Ready below.
-    let mut next: Option<SlotId> = None;
-    let len = s.queue.len();
-    let mut reap: Vec<SlotId> = Vec::new();
-    for _ in 0..len {
-        let sid = s.queue.remove(0);
-        let state = s.arena.get(&sid).map(|t| t.state).unwrap_or(TaskState::Finished);
-        match state {
-            TaskState::Ready => {
-                next = Some(sid);
-                s.queue.push(sid);
-                break;
-            }
-            TaskState::Running if sid != cur => {
-                next = Some(sid);
-                s.queue.push(sid);
-                break;
-            }
-            TaskState::Finished if sid == cur => {
-                // Keep a Finished current slot until after the switch, as
-                // sched_yield does; reaping it here would free the live stack.
-                s.queue.push(sid)
-            }
-            TaskState::Finished => reap.push(sid),
-            TaskState::Running => s.queue.push(sid), // cur: keep in rotation
-        }
-    }
-    for sid in reap {
-        s.arena.remove(&sid);
-    }
-
-    // Demote the interrupted task (it becomes schedulable again later).
+    let next = take_next(&mut s, cpu, Some(cur), true);
     if let Some(t) = s.arena.get_mut(&cur) {
         if t.state == TaskState::Running {
             t.state = TaskState::Ready;
         }
     }
-
     let ns = match next {
         Some(n) if n != cur && s.arena.contains_key(&n) => n,
         _ => {
-            // Nobody else: restore cur to Running and return to the ISR tail.
             if let Some(t) = s.arena.get_mut(&cur) {
-                t.state = TaskState::Running;
+                if t.state == TaskState::Ready {
+                    t.state = TaskState::Running;
+                }
             }
             SCHED_LOCK_HELD.store(false, core::sync::atomic::Ordering::SeqCst);
             return;
         }
     };
     if !s.arena.contains_key(&cur) {
-        // Defensive: a current slot reaped elsewhere must not be unwrapped.
-        s.current = None;
-        *CURRENT_SLOT.lock() = None;
-        CURRENT_TASK_ID.store(0, core::sync::atomic::Ordering::SeqCst);
+        s.current[cpu] = None;
+        smp::set_current_task(0);
         SCHED_LOCK_HELD.store(false, core::sync::atomic::Ordering::SeqCst);
         return;
     }
-
     let (prev_ptr, next_ptr) = unsafe {
         let a = &mut s.arena;
         let n: &mut Task = a.get_mut(&ns).unwrap();
         n.state = TaskState::Running;
-        set_active_stack(n);
+        set_active_stack(cpu, n);
         let np = &mut *n as *mut Task;
         let p: &mut Task = a.get_mut(&cur).unwrap();
         let pp = &mut *p as *mut Task;
         (pp, np)
     };
-    *CURRENT_SLOT.lock() = Some(ns);
-    s.current = Some(ns);
-    CURRENT_TASK_ID.store(ns, core::sync::atomic::Ordering::SeqCst);
+    s.current[cpu] = Some(ns);
     drop(s);
     SCHED_LOCK_HELD.store(false, core::sync::atomic::Ordering::SeqCst);
-    // IF is already off (ISR context). Switch away; when THIS task is
-    // resumed, we land here still in ISR context (IF off) and return to the
-    // stub's pops + iretq, which restores the interrupted rflags.
-    unsafe { switch_to(prev_ptr, next_ptr) };
+    unsafe { switch_to(prev_ptr, next_ptr); }
 }
 
-/// Start the scheduler: switches from the boot context into the first Ready
-/// task and never returns (boot's context is parked in a dummy slot).
-/// Must be called exactly once; all later sched_yield calls happen on task
-/// stacks, so the (Some,Some) switch path is always genuine.
+/// Start the BSP scheduler: switch from the boot context into the first task
+/// on CPU 0's queue and never return.
 pub fn sched_start() -> ! {
+    let cpu = cpu_index();
     let mut s = SCHED.lock();
-    let ns = match s.queue.first().copied() {
+    let ns = match s.queues[cpu].first().copied() {
         Some(id) => id,
         None => {
             drop(s);
@@ -564,9 +567,7 @@ pub fn sched_start() -> ! {
             }
         }
     };
-    // The boot frame (current, if any) is abandoned: mark it Finished so the
-    // preempt scan never picks it (its stack holds a dead sched_start frame).
-    if let Some(old) = s.current {
+    if let Some(old) = s.current[cpu] {
         if let Some(t) = s.arena.get_mut(&old) {
             t.state = TaskState::Finished;
         }
@@ -574,12 +575,10 @@ pub fn sched_start() -> ! {
     let next_ptr = unsafe {
         let n: &mut Task = s.arena.get_mut(&ns).unwrap();
         n.state = TaskState::Running;
-        set_active_stack(n);
+        set_active_stack(cpu, n);
         &mut *n as *mut Task
     };
-    *CURRENT_SLOT.lock() = Some(ns);
-    s.current = Some(ns);
-    CURRENT_TASK_ID.store(ns, core::sync::atomic::Ordering::SeqCst);
+    s.current[cpu] = Some(ns);
     drop(s);
     SCHED_LOCK_HELD.store(false, core::sync::atomic::Ordering::SeqCst);
     unsafe { switch_to_boot(next_ptr) };
@@ -588,11 +587,48 @@ pub fn sched_start() -> ! {
     }
 }
 
+fn ap_idle() {
+    loop {
+        for _ in 0..64 {
+            core::hint::spin_loop();
+        }
+        sched_yield();
+    }
+}
+
+/// Entry point for secondary CPUs: create this CPU's idle task and switch to it.
+pub fn ap_start() -> ! {
+    let cpu = cpu_index();
+    let next_ptr = {
+        let mut s = SCHED.lock();
+        let id = s.next_id;
+        s.next_id += 1;
+        let t = Task::spawn(id, ap_idle, crate::paging::current_pml4(), cpu as u32);
+        s.arena.insert(id, t);
+        s.queues[cpu].push(id);
+        let n = s.arena.get_mut(&id).unwrap();
+        n.state = TaskState::Running;
+        set_active_stack(cpu, n);
+        let ptr = &mut **n as *mut Task;
+        s.current[cpu] = Some(id);
+        ptr
+    };
+    unsafe { switch_to_dummy(cpu, next_ptr) };
+    loop {
+        unsafe { asm!("cli; hlt", options(nomem, nostack)) };
+    }
+}
+
 /// First switch from boot: never returns to the boot context. The boot stack
 /// serves as `prev` (saved but never resumed) — simple and honest.
 unsafe fn switch_to_boot(next: *mut Task) {
-    // boot-saved registers land on the current (boot) stack; boot's rsp value
-    // is written into DUMMY_PREV but no one ever loads it again.
     static mut DUMMY_PREV: [u64; 8] = [0; 8];
     switch_to(core::ptr::addr_of_mut!(DUMMY_PREV).cast::<Task>(), next);
+}
+
+unsafe fn switch_to_dummy(cpu: usize, next: *mut Task) {
+    static mut DUMMY: [[u64; 8]; MAX_CPUS] = [[0; 8]; MAX_CPUS];
+    let base = core::ptr::addr_of_mut!(DUMMY) as *mut [u64; 8];
+    let prev = base.add(cpu).cast::<Task>();
+    switch_to(prev, next);
 }

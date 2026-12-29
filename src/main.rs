@@ -28,6 +28,7 @@ mod pic;
 mod preempt;
 mod process;
 mod process_test;
+mod percpu_test;
 mod preempt_test;
 mod serial;
 mod smp;

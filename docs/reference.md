@@ -15,6 +15,7 @@ Quick-reference values collected from the source.
 | AP trampoline physical | `0x8000` (SIPI vector 8) | `build.rs`, `smp.rs` |
 | AP control block physical | `0x5000` | `smp.rs` |
 | Per-CPU slots physical | `0x6000 + n*sizeof(PerCpu)` (64 B) | `smp.rs` |
+| Scheduler max CPUs / any affinity | `MAX_CPUS = 32`, `CPU_ANY = 0xFFFF_FFFF` | `sched.rs` |
 | User code / stack / msg | `0x400000` / `0x401000` / `0x403000` | `user_test.rs` |
 | User stack top | `0x402000` | `user_test.rs` |
 | T2 test mapping | `0x8000_0000` | `main.rs` |

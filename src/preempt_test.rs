@@ -135,6 +135,7 @@ pub fn run() -> ! {
     // syscall/sysret and exit; soak boots keep running the churn loop.
     crate::ipc::benchmark();
     crate::process_test::run();
+    crate::percpu_test::run();
     #[cfg(feature = "bench")]
     crate::bench::run();
     #[cfg(feature = "soak")]

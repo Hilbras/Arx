@@ -13,9 +13,9 @@ core over shared-memory rings.
           +----------------------+----------------------------+
                                  |
           +----------------------v----------------------------+
-          |            kernel core (CPL=0, BSP)               |
+          |        kernel core (CPL=0, per-CPU scheduler)     |
           |                                                   |
-          |  sched      tasks, kernel stacks, round-robin     |
+          |  sched      per-CPU round-robin queues + stealing |
           |  paging     PML4, 4 KiB mappings, TLB invalidate  |
           |  frame      bitmap physical frame allocator       |
           |  heap       first-fit free-list GlobalAlloc       |
@@ -51,10 +51,10 @@ See [Modules](modules.md) for the source/module map.
 8. Parse ACPI (RSDP from PVH) to find the MADT and LAPIC base.
 9. Mask the PIC, install the IDT.
 10. Bring up APs listed as enabled in the MADT.
-11. Run self-tests T1–T16; on success continue into T7–T9 scheduling tests,
-    virtio-blk tests, IPC benchmark, T15/T16 process lifecycle tests, and
-    finally the CPL=3 T11 user task which exits QEMU with `TEST RESULT: PASS`
-    (exit 67).
+11. Run self-tests T1–T17; on success continue into T7–T9 scheduling tests,
+    virtio-blk tests, IPC benchmark, T15/T16 process lifecycle tests, T17
+    per-CPU scheduling, and finally the CPL=3 T11 user task which exits QEMU
+    with `TEST RESULT: PASS` (exit 67).
 
 With `--features bench` the flow additionally runs benchmarks before exiting.
 With `--features soak` it enters the soak loop instead of the user task.
@@ -77,10 +77,12 @@ With `--features soak` it enters the soak loop instead of the user task.
 
 ## Current limitations (summary)
 
-- One global runqueue protected by a spinlock; APs come online but do not
-  schedule tasks (see [SMP](smp.md)).
+- Per-CPU runqueues exist and APs schedule `spawn_any` tasks (cooperatively,
+  no AP timer), but the arena and queues remain behind one global scheduler
+  spinlock (see [SMP](smp.md)).
 - Process manager is minimal: kernel create/start/wait/reap plus user
-  `SYS_SPAWN`/`SYS_WAIT`/`SYS_EXIT`; no fork/exec; single-CPU scheduling.
+  `SYS_SPAWN`/`SYS_WAIT`/`SYS_EXIT`; no fork/exec; process tasks are pinned
+  to CPU 0.
 - Heap is a first-fit free-list, not a slab allocator.
 - No network driver; virtio-blk is legacy PCI I/O port based.
 - `map_page` supports 4 KiB leaves and splits 2 MiB huge pages on demand.

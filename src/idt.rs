@@ -53,6 +53,11 @@ pub unsafe fn init() {
     // Timer vector (32) is registered separately by enable_preemption()
     // once the LAPIC is up.
 
+    load();
+}
+
+/// Load the IDT on the calling CPU (shared read-only IDT table).
+pub unsafe fn load() {
     let limit = (core::mem::size_of::<Idt>() - 1) as u64;
     let base = core::ptr::addr_of!(IDT) as u64;
     asm!(

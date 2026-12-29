@@ -24,9 +24,11 @@ QEMU exit code 133). `run-tests.sh` asserts exit code 67.
 | T14 | `virtio_blk.rs`, `idt.rs` | injected `#PF` in driver task is contained; core survives |
 | T15 | `process.rs`, `process_test.rs` | user process created in own PML4 runs, exits via `SYS_EXIT(42)`, wait/reap returns 42 |
 | T16 | `process.rs`, `process_test.rs` | user process `SYS_SPAWN`s a child blob, `SYS_WAIT` returns 7, parent exits 7 |
+| T17 | `percpu_test.rs`, `sched.rs` | four `spawn_any` workers run on both CPU 0 and CPU 1 (`cpu_mask == 0x3`) and make progress |
 
 A normal boot runs T1–T6 in `run_self_tests`, then continues from the T6
-exception handler into T7–T9, T12–T14, T10, T15, T16, and T11. T11 exits QEMU.
+exception handler into T7–T9, T12–T14, T10, T15, T16, T17, and T11. T11 exits
+QEMU.
 
 ## Harness (`run-tests.sh`)
 

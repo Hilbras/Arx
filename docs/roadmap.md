@@ -23,7 +23,12 @@ Done:
 - Benchmark suite (`--features bench`) and Linux comparison numbers recorded
   in `.tmp/BENCHMARKS.md` (QEMU TCG only, local).
 - Soak mode (`--features soak`) and `run-soak.sh` harness with leak and
-  heartbeat checks.
+  heartbeat checks; a 120 s smoke run passed (`SOAK PASS: 120s, 33
+  heartbeats, epochs 64..2112, zero panics`).
+- Per-CPU scheduler: `queues[cpu]`/`current[cpu]`, `affinity`/`CPU_ANY`,
+  least-loaded placement, idle stealing, AP `ap_start()` with affine idle
+  task; default spawns stay CPU 0 pinned (T17 verifies both CPUs run
+  `spawn_any` workers).
 
 Pending evidence:
 
@@ -34,18 +39,17 @@ Pending evidence:
 ## Planned next steps
 
 1. **Soak completion** — run the full 24h soak and record the result.
-2. **Per-CPU scheduler** — per-CPU runqueues hanging off `PerCpu`, load
-   balancing, give APs an IDT/timer carefully (see [SMP](smp.md)).
-3. **Locking & concurrency** — reduce global locks (`SCHED`, serial); per-CPU
-   data; RCU-style read-mostly structures.
-4. **Memory** — slab/size-class allocator instead of first-fit free-list;
+2. **AP timer + locking** — give APs a timer (carefully, given QEMU TCG), move
+   per-CPU queues out of the global `SCHED` lock; reduce serial lock
+   contention; RCU-style read-mostly structures.
+3. **Memory** — slab/size-class allocator instead of first-fit free-list;
    huge pages; PCID to reduce TLB flushes.
-5. **IPC** — true batched wakeups (one trap per batch), cache-line-padded ring
+4. **IPC** — true batched wakeups (one trap per batch), cache-line-padded ring
    indices.
-6. **I/O** — interrupt coalescing, zero-copy user buffers, modern virtio, more
+5. **I/O** — interrupt coalescing, zero-copy user buffers, modern virtio, more
    drivers (network).
-7. **Hardware boot** — Limine/UEFI image for bare metal.
-8. **RISC-V port** — planned after x86_64.
+6. **Hardware boot** — Limine/UEFI image for bare metal.
+7. **RISC-V port** — planned after x86_64.
 
 ## Security
 
@@ -57,11 +61,13 @@ Pending evidence:
 
 ## Known gaps / limits (honest list)
 
-- One global scheduler queue; APs halt after bring-up and do not execute tasks.
+- Per-CPU runqueues exist and APs run `spawn_any` tasks, but the arena/queues
+  share one global scheduler spinlock and AP scheduling is cooperative (no AP
+  timer). Process tasks are pinned to CPU 0.
 - Minimal process manager (create/start/wait/reap, `SYS_SPAWN`/`SYS_WAIT`/
   `SYS_EXIT`, per-process IPC rings, reaps data + private page-table frames);
   driver runs as kernel mode with private page tables (fault containment, not
-  privilege boundary); no fork/exec, single-CPU scheduling.
+  privilege boundary); no fork/exec.
 - User mode is test processes (T11/T15/T16) with per-process PML4; no general
   userspace API beyond the listed syscalls.
 - Heap is first-fit with boundary tags; fragmentation under long churn is a

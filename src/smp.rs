@@ -86,6 +86,10 @@ pub struct PerCpu {
     /// Scratch slot used only during syscall entry to preserve user RSP before
     /// switching stacks; never shared across a context switch (IF=0 on entry).
     pub scratch_rsp: u64,
+    /// SlotId of the task currently running on this CPU (0 = none).
+    pub current_task: u64,
+    /// True while this CPU is inside a scheduler-critical section.
+    pub in_sched: u8,
 }
 
 pub const OFF_KERNEL_RSP: usize = core::mem::offset_of!(PerCpu, kernel_rsp);
@@ -108,6 +112,38 @@ pub unsafe fn set_kernel_rsp(rsp: u64) {
     (*p).kernel_rsp = rsp;
 }
 
+/// CPU index of the calling CPU (0 if GS is not initialized yet).
+pub fn cpu_id() -> u32 {
+    let b = gs_base();
+    if b == 0 {
+        0
+    } else {
+        unsafe { (*(b as *const PerCpu)).cpu_id }
+    }
+}
+
+pub fn set_current_task(id: u64) {
+    unsafe {
+        let p = this_cpu() as *mut PerCpu;
+        (*p).current_task = id;
+    }
+}
+
+pub fn current_task() -> u64 {
+    unsafe { (*this_cpu()).current_task }
+}
+
+pub fn set_in_sched(v: bool) {
+    unsafe {
+        let p = this_cpu() as *mut PerCpu;
+        (*p).in_sched = v as u8;
+    }
+}
+
+pub fn in_sched() -> bool {
+    unsafe { (*this_cpu()).in_sched != 0 }
+}
+
 pub static CPUS_ONLINE: AtomicU32 = AtomicU32::new(1); // BSP counts itself
 
 /// The BSP's PML4 (set at boot; APs reuse it).
@@ -116,18 +152,20 @@ pub static BSP_PML4: AtomicU32 = AtomicU32::new(0);
 /// AP entry point (Rust). Called with interrupts disabled, own stack + GS.
 /// Called from the trampoline with RDI = &PerCpu (also in GS_BASE).
 extern "C" fn ap_main(_percpu: *const PerCpu) -> ! {
-    // GDT: the trampoline's 0x18 entry is the same 64-bit code descriptor the
-    // kernel GDT now also carries at 0x18, and IDT gates use selector 0x18 —
-    // so this CPU's GDT is already compatible.
-
     CPUS_ONLINE.fetch_add(1, Ordering::SeqCst);
 
-    // The AP does not install the IDT (shares BSP's read-only) and does not
-    // arm a timer: QEMU TCG's AP LAPIC timer runs ~1000x too fast and wedges
-    // the BSP. The AP just proves a second CPU executed kernel code (online=2).
-    loop {
-        unsafe { core::arch::asm!("hlt", options(nomem, nostack)) };
+    // Switch from the trampoline GDT to the kernel GDT (0x08 = 64-bit code so
+    // IDT gates resolve), load the shared IDT, and enable SMEP/SMAP on this CPU.
+    unsafe {
+        load_kernel_gdt();
+        crate::idt::load();
     }
+    crate::cpu::init();
+
+    // Enter the per-CPU scheduler (idle task; cooperative tasks are placed on
+    // this CPU's queue by spawn_any). No AP timer: QEMU TCG's AP LAPIC timer
+    // runs ~1000x too fast; AP tasks yield cooperatively.
+    crate::sched::ap_start();
 }
 
 /// Bring up the AP with the given APIC id. Returns true if it reports online
@@ -187,6 +225,8 @@ pub unsafe fn alloc_percpu(id: u64) -> u64 {
         lapic: 0,
         kernel_rsp: 0,
         scratch_rsp: 0,
+        current_task: 0,
+        in_sched: 0,
     });
     addr
 }

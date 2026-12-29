@@ -19,10 +19,11 @@
 | `idt.rs` | IDT, exception stubs, `exc_dispatch`, fault containment hooks |
 | `pic.rs` | Mask the legacy 8259 PIC |
 | `lapic.rs` | LAPIC mapping, timer programming, PIT-based calibration, INIT/SIPI |
-| `smp.rs` | Per-CPU structs (GS base), AP bring-up, AP entry `ap_main` |
+| `smp.rs` | Per-CPU structs (GS base, current task, in_sched), AP bring-up, AP entry `ap_main` |
 | `preempt.rs` | Timer trap frame, naked ISR stub, `timer_c`, `TIMER_TICKS` |
 | `preempt_test.rs` | T8 (preemption) and T9 (multi-CPU) self-tests |
-| `sched.rs` | Task arena, kernel stacks, `switch_to` glue, scheduler, preemption, kill |
+| `percpu_test.rs` | T17 per-CPU scheduler workers across online CPUs |
+| `sched.rs` | Task arena, kernel stacks, per-CPU runqueues/affinity/stealing, preemption, kill |
 | `syscall.rs` | `syscall`/`sysret` entry, MSR setup, dispatcher, `jump_to_user` |
 | `process.rs` | Process manager: per-process PML4, state/exit code, per-process IPC rings, wait/reap |
 | `process_test.rs` | T15 (process lifecycle) and T16 (user `SYS_SPAWN`/`SYS_WAIT`) |

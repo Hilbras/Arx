@@ -55,7 +55,9 @@ applied after the audit, and what is still open.
   shared data frames); isolation is fault containment, not a privilege
   boundary. A true boundary needs a CPL=3/restricted driver service model.
 - Process manager is minimal: `SYS_SPAWN` copies a code blob, no full
-  fork/exec memory copy, single-CPU scheduling only. Reap frees user data
-  frames and the process's private page-table frames.
+  fork/exec memory copy; process tasks are pinned to CPU 0. Reap frees user
+  data frames and the process's private page-table frames.
+- Per-CPU runqueues exist, but scheduling state still shares one global
+  `SCHED` spinlock and AP tasks are cooperative (no AP timer).
 - IPC rings are per-process fixed 64-entry arrays (not capability handles);
   there is no cross-process send syscall.

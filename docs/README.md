@@ -19,7 +19,7 @@ what is implemented versus planned.
 | [Syscalls & User Mode](user-mode.md) | `syscall`/`sysret` ABI, dispatcher, CPL=3 test task |
 | [IPC](ipc.md) | Shared-memory SPSC rings and the IPC benchmark |
 | [Drivers](drivers.md) | Legacy virtio-blk driver, isolated driver task, async block API |
-| [Testing](testing.md) | Self-tests T1–T16, QEMU harness, soak and bench modes |
+| [Testing](testing.md) | Self-tests T1–T17, QEMU harness, soak and bench modes |
 | [Building](building.md) | Toolchain, build/run commands, features, troubleshooting |
 | [Reference](reference.md) | Constants: addresses, ports, MSRs, syscall numbers, tests |
 | [Roadmap](roadmap.md) | Milestone status and next steps |
@@ -48,8 +48,9 @@ working plan, benchmark logs, soak/test timing logs, and the AI handoff memory
 
 - Milestones M1–M6 are implemented and covered by QEMU self-tests
   (`TEST RESULT: PASS`, QEMU exit 67).
-- M7 has benchmark results and soak tooling; the recorded 24-hour soak log
-  does not contain a final completion marker, so M7 should be treated as
-  pending final verification.
-- The kernel is single-scheduled on the BSP: secondary CPUs are brought online
-  and then halt. See [SMP](smp.md) and [Roadmap](roadmap.md).
+- M7 has benchmark results and soak tooling; a 120 s soak smoke run passed,
+  but the recorded 24-hour soak log does not contain a final completion marker,
+  so M7 should be treated as pending final verification.
+- Per-CPU scheduler queues are implemented; APs run `spawn_any` tasks
+  cooperatively alongside a per-CPU idle task, while the scheduler lock remains
+  global and APs have no timer. See [SMP](smp.md) and [Roadmap](roadmap.md).
