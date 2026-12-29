@@ -17,7 +17,7 @@ rm -f .tmp/test-serial.log
 # Unbuffered stdout gives a trustworthy serial log and preserves QEMU's code.
 timeout 60 stdbuf -o0 -e0 qemu-system-x86_64 \
     -kernel "$KERNEL" \
-    -m 512M \
+    -m 64M \
     -cpu qemu64,+smep,+smap \
     -smp 2 \
     -display none \

@@ -36,7 +36,7 @@ QEMU.
 cargo build --target x86_64-unknown-none
 KERNEL=target/x86_64-unknown-none/debug/arx-kernel
 timeout 60 stdbuf -o0 -e0 qemu-system-x86_64 \
-    -kernel "$KERNEL" -m 512M -smp 2 -cpu qemu64,+smep,+smap \
+    -kernel "$KERNEL" -m 64M -smp 2 -cpu qemu64,+smep,+smap \
     -display none -serial stdio \
     -no-reboot -net none \
     -device isa-debug-exit,iobase=0xf4,iosize=0x02 \
@@ -50,6 +50,9 @@ timeout 60 stdbuf -o0 -e0 qemu-system-x86_64 \
   and tests them.
 - Serial log is written unbuffered to `.tmp/test-serial.log`.
 - Success criterion: QEMU exit code 67.
+- Memory footprint: the full suite passes with `-m 20M`; `-m 18M` fails with
+  `OOM reserving heap frames` (the kernel reserves a 16 MiB heap). The harness
+  uses 64 MiB for comfortable headroom.
 
 If `qemu-system-x86_64` is not on `PATH`, prepend the vendored toolchain:
 `PATH="$PWD/.tools/bin:$PATH" ./run-tests.sh`.

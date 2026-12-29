@@ -52,7 +52,7 @@ PATH="$PWD/.tools/bin:$PATH" ./run-tests.sh
 # BOOT-TEST: PASS (exit 67)   on success
 ```
 
-The script creates `/tmp/arx-blk.img` (1 MiB), boots QEMU with 512 MiB RAM,
+The script creates `/tmp/arx-blk.img` (1 MiB), boots QEMU with 64 MiB RAM,
 2 vCPUs, `isa-debug-exit`, and a legacy `virtio-blk-pci` device, and writes
 the serial log to `.tmp/test-serial.log`.
 
@@ -62,7 +62,7 @@ the serial log to `.tmp/test-serial.log`.
 cargo build --features bench --target x86_64-unknown-none
 timeout 180 qemu-system-x86_64 \
   -kernel target/x86_64-unknown-none/debug/arx-kernel \
-  -m 512M -smp 2 -cpu qemu64,+smep,+smap -display none -serial stdio \
+  -m 64M -smp 2 -cpu qemu64,+smep,+smap -display none -serial stdio \
   -no-reboot -net none \
   -device isa-debug-exit,iobase=0xf4,iosize=0x02 \
   -drive file=/tmp/arx-bench.img,format=raw,id=hd0,if=none \

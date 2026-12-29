@@ -19,7 +19,7 @@ start=$(date +%s)
 timeout --signal=TERM --kill-after=30 "$DURATION" \
     stdbuf -o0 -e0 qemu-system-x86_64 \
         -kernel "$KERNEL" \
-        -m 512M \
+        -m 64M \
         -cpu qemu64,+smep,+smap \
         -smp 2 \
         -display none \
