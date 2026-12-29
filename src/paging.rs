@@ -145,7 +145,7 @@ impl PageManager {
             let new_pml4 = (*self.frames).alloc_frame()?;
             let dst = PageTable::at(new_pml4);
             dst.zero();
-            let src = PageTable::at(current_pml4());
+            let src = PageTable::at(self.pml4_paddr);
             for i in 0..ENTRIES_PER_TABLE {
                 dst.set_entry(i, src.entry(i));
             }

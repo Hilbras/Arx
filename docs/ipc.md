@@ -32,17 +32,14 @@ pub struct Ring<const N: usize> {
   are written by different sides and slot access is gated by the indices and
   the lock.
 
-## Kernel/user rings
+## Per-process rings
 
-```rust
-static TO_USER: Ring<64> = Ring::new();
-static TO_KERNEL: Ring<64> = Ring::new();
-```
-
-- `send_to_user` / `recv_from_user` on `TO_USER`
-- `send_to_kernel` / `recv_from_kernel` on `TO_KERNEL`
-- The `SYS_IPC_SEND` syscall pushes to `TO_KERNEL`; `SYS_IPC_RECV` pops from
-  `TO_USER` and copies the `Msg` to a validated user pointer.
+Each `Process` owns its own `ipc_to_user: Ring<64>` and `ipc_to_kernel:
+Ring<64>` pair. `SYS_IPC_SEND` pushes to the calling process's `ipc_to_kernel`;
+`SYS_IPC_RECV` pops from its `ipc_to_user` and copies the `Msg` to a validated
+user pointer. Kernel-side helpers `process::ipc_send(pid, msg)` /
+`process::ipc_recv(pid)` address a specific process's rings. (The old global
+`TO_USER`/`TO_KERNEL` rings remain in `src/ipc.rs` for the T10 benchmark.)
 
 The block driver API uses its own rings (`BLOCK_SUB`, `BLOCK_CMP`, both
 `Ring<32>`) in `src/virtio_blk.rs`.

@@ -51,9 +51,10 @@ See [Modules](modules.md) for the source/module map.
 8. Parse ACPI (RSDP from PVH) to find the MADT and LAPIC base.
 9. Mask the PIC, install the IDT.
 10. Bring up APs listed as enabled in the MADT.
-11. Run self-tests T1–T15; on success continue into T7–T9 scheduling tests,
-    virtio-blk tests, IPC benchmark, T15 process lifecycle, and finally the
-    CPL=3 T11 user task which exits QEMU with `TEST RESULT: PASS` (exit 67).
+11. Run self-tests T1–T16; on success continue into T7–T9 scheduling tests,
+    virtio-blk tests, IPC benchmark, T15/T16 process lifecycle tests, and
+    finally the CPL=3 T11 user task which exits QEMU with `TEST RESULT: PASS`
+    (exit 67).
 
 With `--features bench` the flow additionally runs benchmarks before exiting.
 With `--features soak` it enters the soak loop instead of the user task.
@@ -69,7 +70,7 @@ With `--features soak` it enters the soak loop instead of the user task.
 | Frame span | e.g. `0x25f000..` | largest usable region above `__bss_end` |
 | Kernel heap | virtual `0x1_0000_0000` (4 GiB), 16 MiB | backed by reserved physical frames |
 | LAPIC window | virtual `0x1_0100_0000` | maps 2 pages of LAPIC MMIO, `NO_CACHE | NO_EXEC` |
-| User process pages | `0x400000` code (RX), `0x401000` stack (RW), `0x403000` msg (RW) | mapped in a cloned user PML4 per process (T11/T15), kernel mappings supervisor-only |
+| User process pages | `0x400000` code (RX), `0x401000` stack (RW), `0x403000` msg (RW) | mapped in a cloned user PML4 per process (T11/T15/T16), kernel mappings supervisor-only |
 | Soak scratch | `0x8000_0000` (32 pages) | mapped/unmapped every soak round |
 | Benchmark fault range | `0x9000_0000` (4096 pages) | demand-fault benchmark |
 | Driver PML4 | heap-allocated pages | deep clone of the PML4 tree (private page tables, shared data frames) |
@@ -78,8 +79,8 @@ With `--features soak` it enters the soak loop instead of the user task.
 
 - One global runqueue protected by a spinlock; APs come online but do not
   schedule tasks (see [SMP](smp.md)).
-- Process manager is minimal (kernel-side create/start/wait/reap; `SYS_EXIT`);
-  no user-side spawn/fork and page-table frames are not reclaimed on reap.
+- Process manager is minimal: kernel create/start/wait/reap plus user
+  `SYS_SPAWN`/`SYS_WAIT`/`SYS_EXIT`; no fork/exec; single-CPU scheduling.
 - Heap is a first-fit free-list, not a slab allocator.
 - No network driver; virtio-blk is legacy PCI I/O port based.
 - `map_page` supports 4 KiB leaves and splits 2 MiB huge pages on demand.

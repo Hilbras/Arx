@@ -17,16 +17,20 @@ user code (DPL=3, L=1). With `STAR[63:48] = 0x1B`, `sysretq` loads CS = 0x2B
 
 ## `syscall_entry` (naked)
 
-1. Saves user `RSP`, `RIP` (`RCX`), `RFLAGS` (`R11`), and `R8`, `R9`, `R10`
-   into the GS-based `PerCpu` slots:
-   `user_rsp`, `user_rip`, `user_rflags`, `user_r8`, `user_r9`, `user_r10`.
+1. Stashes user `RSP` in the per-CPU scratch slot, switches to the current
+   task's kernel stack (`gs:[kernel_rsp]`), aligns to 16 and builds an 80-byte
+   frame on the kernel stack holding user `RIP` (`RCX`), `RFLAGS` (`R11`),
+   `RSP`, `R8`, `R9`, `R10`, `RDI`, `RSI`, `RDX`. The frame is per-task, so
+   yielding inside a syscall (e.g. `SYS_WAIT`) cannot clobber another task's
+   return context.
 2. Shuffles the SysV-style arguments:
    `num=RAX`, `arg1=RDI`, `arg2=RSI`, `arg3=RDX`, `arg4=R10` →
-   `RDI=num, RSI=arg1, RDX=arg2, RCX=arg3, R8=arg4`.
-3. Switches to the kernel stack: `RSP = gs:[kernel_rsp]`, aligns to 16,
-   reserves 32 bytes, spills `num,arg1,arg2,arg3`, calls `dispatch`.
-4. Restores user registers (`R8..R10`), reloads `arg1..arg3` from the stack,
-   restores `RSP`, `RCX=user_rip`, `R11=user_rflags`, and executes `sysretq`.
+   `RDI=num, RSI=arg1, RDX=arg2, RCX=arg3, R8=arg4`, calls `dispatch`.
+3. Restores user `RDI/RSI/RDX/R8/R9/R10` and `RCX=user_rip`,
+   `R11=user_rflags`, then `RSP=user_rsp` and executes `sysretq`.
+
+`kernel_rsp` and `TSS.RSP0` follow the scheduled task: the scheduler updates
+them on every task switch (`set_active_stack`).
 
 `jump_to_user(rip, rsp, rflags)` enters CPL=3 the same way (`sysretq`).
 
@@ -35,11 +39,13 @@ user code (DPL=3, L=1). With `STAR[63:48] = 0x1B`, `sysretq` loads CS = 0x2B
 | Number | Name | Arguments | Behaviour |
 |---:|---|---|---|
 | 1 | `SYS_WRITE` | `a1=ptr, a2=len` | validates read range, rejects control chars except `\n`/`\r`/`\t`, prints UTF-8, returns `len` |
-| 2 | `SYS_IPC_SEND` | `a1=seq, a2=payload` | pushes a `Msg` onto the kernel ring |
-| 3 | `SYS_IPC_RECV` | `a3=out_ptr` | pops a `Msg` and writes it to the validated writable user pointer |
+| 2 | `SYS_IPC_SEND` | `a1=seq, a2=payload` | pushes a `Msg` onto the calling process's kernel ring |
+| 3 | `SYS_IPC_RECV` | `a3=out_ptr` | pops a `Msg` from the calling process's user ring, writes it to the validated writable user pointer |
 | 4 | `SYS_EXIT` | `a1=exit_code` | marks the calling process exited with `a1` and kills its task |
 | 5 | `SYS_BENCH` | — | no-op (defined under `feature = "bench"`) |
 | 6 | `SYS_TEST_EXIT` | — | test-only: armed for T11 only; benchmark report if enabled; prints `T11 ... PASS`; `test::ok()` |
+| 7 | `SYS_SPAWN` | `a1=code_ptr, a2=len` | copies a code blob from the caller's readable page, creates + starts a child process, returns its pid |
+| 8 | `SYS_WAIT` | `a1=pid` | yields until the process exits; returns its exit code (or `u64::MAX`) |
 
 Errors return `u64::MAX` (`SYSCALL_ERR`). Unknown numbers also return
 `SYSCALL_ERR`.
@@ -75,8 +81,10 @@ faulting.
     then `SYS_TEST_EXIT`;
   - bench mode: 2000× `SYS_BENCH` loop then `SYS_TEST_EXIT`.
 - Process manager: `src/process.rs` (`create`/`start`/`exit_current`/`wait`/
-  `reap`) gives each process its own cloned PML4, state and exit code; T15
-  (`process_test.rs`) runs a CPL=3 blob that calls `SYS_EXIT(42)`.
+  `reap` + per-process IPC rings) gives each process its own cloned PML4,
+  state and exit code. T15 (`process_test.rs`) runs a CPL=3 blob that calls
+  `SYS_EXIT(42)`; T16 has a user process call `SYS_SPAWN` on an embedded child
+  blob, `SYS_WAIT` for its exit (7), then exits 7 itself.
 - `run()` masks the LAPIC timer and disables interrupts before page-table
   work, maps the pages into the cloned user PML4, sets `kernel_rsp` and
   `TSS.RSP0` from `sched::current_stack_top()`, arms `TEST_EXIT_ARMED`,

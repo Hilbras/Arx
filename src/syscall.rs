@@ -2,10 +2,7 @@
 //! CPL=3; `syscall` lands here, the handler runs on the current task's kernel
 //! stack, and `sysretq` returns to user code.
 
-use crate::smp::{
-    OFF_KERNEL_RSP, OFF_USER_R8, OFF_USER_R9, OFF_USER_R10, OFF_USER_RFLAGS, OFF_USER_RIP,
-    OFF_USER_RSP,
-};
+use crate::smp::{OFF_KERNEL_RSP, OFF_SCRATCH_RSP};
 
 pub const SYS_WRITE: u64 = 1;
 pub const SYS_IPC_SEND: u64 = 2;
@@ -14,6 +11,8 @@ pub const SYS_EXIT: u64 = 4;
 #[cfg(feature = "bench")]
 pub const SYS_BENCH: u64 = 5;
 pub const SYS_TEST_EXIT: u64 = 6;
+pub const SYS_SPAWN: u64 = 7;
+pub const SYS_WAIT: u64 = 8;
 
 const SYSCALL_ERR: u64 = u64::MAX;
 
@@ -55,48 +54,43 @@ pub unsafe fn init() {
 #[unsafe(naked)]
 unsafe extern "C" fn syscall_entry() -> ! {
     core::arch::naked_asm!(
-        "mov gs:[{ursp}], rsp",
-        "mov gs:[{urip}], rcx",
-        "mov gs:[{urfl}], r11",
-        // User ABI: rax=num, rdi=a1, rsi=a2, rdx=a3, r10=a4. `syscall`
-        // clobbers rcx (return RIP) and r11 (flags). Save every register the
-        // SysV dispatcher call may clobber so user state survives the trap.
-        "mov gs:[{userr8}], r8",
-        "mov gs:[{userr9}], r9",
-        "mov gs:[{userr10}], r10",
-        "mov r8, r10",            // arg4 = user r10
-        "mov rcx, rdx",           // arg3 = user rdx
-        "mov rdx, rsi",           // arg2 = user rsi
-        "mov rsi, rdi",           // arg1 = user rdi
-        "mov rdi, rax",           // arg1 = syscall number
+        // Save user RSP in the per-CPU scratch slot (no context switch can
+        // happen between here and the stack switch: IF=0 on syscall entry).
+        "mov gs:[{scratch}], rsp",
         "mov rsp, gs:[{krsp}]",
         "and rsp, -16",
-        "sub rsp, 32",
-        "mov [rsp], rdi",
-        "mov [rsp+8], rsi",
-        "mov [rsp+16], rdx",
-        "mov [rsp+24], rcx",
+        "sub rsp, 80",
+        // Frame: [0]=rip [8]=rflags [16]=rsp [24]=r8 [32]=r9 [40]=r10
+        //        [48]=rdi [56]=rsi [64]=rdx
+        "mov [rsp], rcx",
+        "mov [rsp+8], r11",
+        "mov rcx, gs:[{scratch}]",
+        "mov [rsp+16], rcx",
+        "mov [rsp+24], r8",
+        "mov [rsp+32], r9",
+        "mov [rsp+40], r10",
+        "mov [rsp+48], rdi",
+        "mov [rsp+56], rsi",
+        "mov [rsp+64], rdx",
+        // SysV dispatch(num, a1, a2, a3, a4)
+        "mov r8, r10",
+        "mov rcx, rdx",
+        "mov rdx, rsi",
+        "mov rsi, rdi",
+        "mov rdi, rax",
         "call {handler}",
-        "mov r8, gs:[{userr8}]",
-        "mov r9, gs:[{userr9}]",
-        "mov r10, gs:[{userr10}]",
-        // Stack: [rsp]=num, +8=user rdi, +16=user rsi, +24=user rdx.
-        // rax is left as the handler return value; RCX is reloaded from GS
-        // below because `syscall` replaced it with the return RIP.
-        "mov rdi, [rsp+8]",
-        "mov rsi, [rsp+16]",
-        "mov rdx, [rsp+24]",
-        "add rsp, 32",
-        "mov rsp, gs:[{ursp}]",
-        "mov rcx, gs:[{urip}]",
-        "mov r11, gs:[{urfl}]",
+        // Restore user context (RAX = return value).
+        "mov rdi, [rsp+48]",
+        "mov rsi, [rsp+56]",
+        "mov rdx, [rsp+64]",
+        "mov r8, [rsp+24]",
+        "mov r9, [rsp+32]",
+        "mov r10, [rsp+40]",
+        "mov rcx, [rsp]",
+        "mov r11, [rsp+8]",
+        "mov rsp, [rsp+16]",
         "sysretq",
-        ursp = const OFF_USER_RSP,
-        urip = const OFF_USER_RIP,
-        urfl = const OFF_USER_RFLAGS,
-        userr8 = const OFF_USER_R8,
-        userr9 = const OFF_USER_R9,
-        userr10 = const OFF_USER_R10,
+        scratch = const OFF_SCRATCH_RSP,
         krsp = const OFF_KERNEL_RSP,
         handler = sym dispatch,
     );
@@ -127,7 +121,7 @@ extern "C" fn dispatch(num: u64, a1: u64, a2: u64, a3: u64) -> u64 {
         }
         SYS_IPC_SEND => {
             let msg = crate::ipc::Msg { seq: a1, payload: a2 };
-            crate::ipc::send_to_kernel(msg) as u64
+            crate::process::ipc_send_current(msg) as u64
         }
         SYS_IPC_RECV => {
             // ABI: a3 is user `rdx` (see syscall_entry). `Msg` has two u64
@@ -140,7 +134,7 @@ extern "C" fn dispatch(num: u64, a1: u64, a2: u64, a3: u64) -> u64 {
                 return SYSCALL_ERR;
             }
             unsafe { crate::cpu::stac() };
-            let r = match crate::ipc::recv_from_user() {
+            let r = match crate::process::ipc_recv_current() {
                 Some(msg) => {
                     unsafe { core::ptr::write_unaligned(out as *mut crate::ipc::Msg, msg) };
                     0
@@ -156,6 +150,32 @@ extern "C" fn dispatch(num: u64, a1: u64, a2: u64, a3: u64) -> u64 {
             // Terminate the calling task/process; exit code is in a1.
             crate::process::exit_current(a1)
         }
+        SYS_SPAWN => {
+            // Spawn a child process from a code blob in the caller's readable page.
+            if a2 == 0 || a2 > crate::user_test::MAX_USER_IO_LEN
+                || !crate::user_test::is_valid_user_read_range(a1, a2)
+            {
+                return SYSCALL_ERR;
+            }
+            let mut buf = alloc::vec![0u8; a2 as usize];
+            unsafe {
+                crate::cpu::stac();
+                core::ptr::copy_nonoverlapping(a1 as *const u8, buf.as_mut_ptr(), a2 as usize);
+                crate::cpu::clac();
+            }
+            let pid = match crate::process::create(&buf) {
+                Some(pid) => pid,
+                None => return SYSCALL_ERR,
+            };
+            if !crate::process::start(pid) {
+                return SYSCALL_ERR;
+            }
+            pid
+        }
+        SYS_WAIT => match crate::process::wait(a1) {
+            Some(code) => code,
+            None => SYSCALL_ERR,
+        },
         SYS_TEST_EXIT => {
             // Test-only backdoor: only the kernel-armed T11 user task may exit
             // the harness; any other CPL=3 caller gets an error.

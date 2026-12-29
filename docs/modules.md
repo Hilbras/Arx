@@ -24,8 +24,8 @@
 | `preempt_test.rs` | T8 (preemption) and T9 (multi-CPU) self-tests |
 | `sched.rs` | Task arena, kernel stacks, `switch_to` glue, scheduler, preemption, kill |
 | `syscall.rs` | `syscall`/`sysret` entry, MSR setup, dispatcher, `jump_to_user` |
-| `process.rs` | Process manager: per-process PML4, state/exit code, wait/reap |
-| `process_test.rs` | T15: user process create → run → `SYS_EXIT(42)` → wait/reap |
+| `process.rs` | Process manager: per-process PML4, state/exit code, per-process IPC rings, wait/reap |
+| `process_test.rs` | T15 (process lifecycle) and T16 (user `SYS_SPAWN`/`SYS_WAIT`) |
 | `user_test.rs` | T11: CPL=3 code blob, user page mapping, pointer-range guard |
 | `ipc.rs` | `Msg`, SPSC `Ring<N>`, kernel/user rings, T10 benchmark |
 | `tsc.rs` | TSC read and PIT-calibrated frequency |

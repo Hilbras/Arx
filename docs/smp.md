@@ -16,7 +16,6 @@ increment an online counter, and halt. All scheduling remains on the BSP.
     (`ENABLED` bit 0 or `ONLINE_CAPABLE` bit 1 → enabled);
   - type 1 (`MADT_IOAPIC`, ≥ 12 bytes): records `ioapic_base`.
 - Yields `MadtInfo { cpus: [CpuEntry; 32], nr_cpus, lapic_base, ioapic_base }`.
-- Checksums are not verified; signature matching is used instead.
 
 ## Per-CPU structures (`src/smp.rs`)
 
@@ -27,24 +26,18 @@ pub struct PerCpu {
     pub ticks: u64,
     pub lapic: u64,
     pub kernel_rsp: u64,
-    pub user_rsp: u64,
-    pub user_rip: u64,
-    pub user_rflags: u64,
-    pub user_r8: u64,
-    pub user_r9: u64,
-    pub user_r10: u64,
-    pub user_r11: u64,
+    pub scratch_rsp: u64,
 }
 ```
 
 - `init_bsp()` allocates a `PerCpu` and writes it to `IA32_GS_BASE`
   (`MSR 0xC0000101`); `this_cpu()` reads GS base again via `rdmsr`.
-- Per-CPU slots live in a fixed low-memory pool at `0x6000 + n*128`
-  (`size_of::<PerCpu>()` stride, `0x6000..0x6f00`, up to 30 CPUs; low memory
+- Per-CPU slots live in a fixed low-memory pool at `0x6000 + n*64`
+  (`size_of::<PerCpu>()` stride, `0x6000..0x6f00`, up to 60 CPUs; low memory
   is RW+NX after `harden::lock_image`).
-- `OFF_KERNEL_RSP`, `OFF_USER_RSP`, `OFF_USER_RIP`, `OFF_USER_RFLAGS`,
-  `OFF_USER_R8..R11` are `offset_of!` constants used by the syscall stub's
-  `gs:[...]` accesses.
+- `OFF_KERNEL_RSP` and `OFF_SCRATCH_RSP` are `offset_of!` constants used by
+  the syscall stub. `kernel_rsp` and `TSS.RSP0` are updated on every task
+  switch (`sched::set_active_stack`); user context lives on the kernel stack.
 
 ## AP bring-up
 

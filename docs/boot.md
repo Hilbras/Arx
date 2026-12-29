@@ -19,7 +19,7 @@ The Multiboot2 header in `main.rs` is kept for GRUB compatibility.
 6. Set `EFER.LME | EFER.NXE` (so NX PTEs are legal).
 7. Enable paging + write-protect (`CR0.PG | CR0.WP`).
 8. Far jump to `0x08:long_mode_entry` (64-bit code), load data segments.
-9. Set `RSP = stack_top` (16 KiB stack in `.bss`).
+9. Set `RSP = stack_top` (64 KiB boot stack in `.bss`).
 10. Call `kernel_main(boot_info_paddr)` with the saved boot-info pointer.
 
 The GDT (`boot.s`, rebuilt with a TSS by `src/gdt.rs`) defines:

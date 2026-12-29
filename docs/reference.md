@@ -14,7 +14,7 @@ Quick-reference values collected from the source.
 | LAPIC virtual window | `0x1_0100_0000` (2 pages) | `lapic.rs` |
 | AP trampoline physical | `0x8000` (SIPI vector 8) | `build.rs`, `smp.rs` |
 | AP control block physical | `0x5000` | `smp.rs` |
-| Per-CPU slots physical | `0x6000 + n*sizeof(PerCpu)` (128 B) | `smp.rs` |
+| Per-CPU slots physical | `0x6000 + n*sizeof(PerCpu)` (64 B) | `smp.rs` |
 | User code / stack / msg | `0x400000` / `0x401000` / `0x403000` | `user_test.rs` |
 | User stack top | `0x402000` | `user_test.rs` |
 | T2 test mapping | `0x8000_0000` | `main.rs` |
@@ -71,6 +71,8 @@ Timer vector is 32; periodic timer uses DCR `/16` (`0xB`) and periodic bit 17.
 | 4 | `SYS_EXIT` |
 | 5 | `SYS_BENCH` (`bench` feature) |
 | 6 | `SYS_TEST_EXIT` |
+| 7 | `SYS_SPAWN` |
+| 8 | `SYS_WAIT` |
 
 Return value `u64::MAX` signals an error.
 
@@ -92,7 +94,7 @@ Return value `u64::MAX` signals an error.
 |---|---|
 | `HVM_MAGIC` (PVH) | `0x336ec578` |
 | `AP_MAGIC` | `0x4F47_5041` ("APGO") |
-| `KERNEL_STACK_SIZE` | 16 KiB |
+| `KERNEL_STACK_SIZE` | 32 KiB |
 | `MAX_REGIONS` (boot memmap) | 128 |
 | `BLOCK_SLOTS` | 8 |
 | `SUBMIT_FAILED` | `u64::MAX` |

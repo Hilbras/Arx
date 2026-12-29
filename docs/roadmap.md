@@ -51,18 +51,19 @@ Pending evidence:
 
 - 2026-12-29 self-audit hardened GDT/TSS (CPL=3 fault containment), full W^X
   (user, kernel image, low 1 MiB; AP trampoline page RX), SMEP/SMAP, isolated
-  user PML4 + process manager, deep driver page tables, read/write syscall
-  pointer checks, gated `SYS_TEST_EXIT`, ACPI/PVH validation; see
-  [Security](security.md).
+  user PML4 + process manager (`SYS_SPAWN`/`SYS_WAIT`/`SYS_EXIT`, per-process
+  IPC rings), deep driver page tables, read/write syscall pointer checks,
+  gated `SYS_TEST_EXIT`, ACPI/PVH validation; see [Security](security.md).
 
 ## Known gaps / limits (honest list)
 
 - One global scheduler queue; APs halt after bring-up and do not execute tasks.
-- Minimal process manager (kernel create/wait/reap, `SYS_EXIT`, reaps data +
-  private page-table frames); driver runs as
-  kernel mode with private page tables (fault containment, not privilege
-  boundary); no user-side spawn/fork.
-- User mode is a single test task (with its own cloned user PML4).
+- Minimal process manager (create/start/wait/reap, `SYS_SPAWN`/`SYS_WAIT`/
+  `SYS_EXIT`, per-process IPC rings, reaps data + private page-table frames);
+  driver runs as kernel mode with private page tables (fault containment, not
+  privilege boundary); no fork/exec, single-CPU scheduling.
+- User mode is test processes (T11/T15/T16) with per-process PML4; no general
+  userspace API beyond the listed syscalls.
 - Heap is first-fit with boundary tags; fragmentation under long churn is a
   known risk.
 - No network driver; block driver is legacy PCI I/O polling.

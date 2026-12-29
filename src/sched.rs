@@ -19,7 +19,7 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use crate::spin::Mutex;
 
-pub const KERNEL_STACK_SIZE: usize = 16 * 1024;
+pub const KERNEL_STACK_SIZE: usize = 32 * 1024;
 
 extern "C" {
     fn switch_to(prev: *mut Task, next: *mut Task);
@@ -49,6 +49,15 @@ const _: () = assert!(core::mem::offset_of!(Task, rsp) == 8);
 const _: () = assert!(core::mem::offset_of!(Task, pml4) == 16);
 
 type SlotId = u64;
+
+/// Point syscall kernel stack and TSS.RSP0 at the task being switched to.
+fn set_active_stack(t: &Task) {
+    let top = t.stack.as_ptr() as u64 + t.stack.len() as u64;
+    unsafe {
+        crate::smp::set_kernel_rsp(top);
+        crate::gdt::set_rsp0(top);
+    }
+}
 
 struct SchedState {
     arena: BTreeMap<SlotId, Box<Task>>,
@@ -367,6 +376,7 @@ pub fn sched_yield() {
                 let pp = &mut *p as *mut Task;
                 let n: &mut Task = a.get_mut(&ns).unwrap();
                 n.state = TaskState::Running;
+                set_active_stack(n);
                 let np = &mut *n as *mut Task;
                 (pp, np)
             };
@@ -413,6 +423,7 @@ pub fn sched_yield() {
             let next_ptr = unsafe {
                 let n: &mut Task = s.arena.get_mut(&ns).unwrap();
                 n.state = TaskState::Running;
+                set_active_stack(n);
                 &mut *n as *mut Task
             };
             *CURRENT_SLOT.lock() = Some(ns);
@@ -521,6 +532,7 @@ pub fn preempt_tick(_frame: *const crate::preempt::TrapFrame) {
         let a = &mut s.arena;
         let n: &mut Task = a.get_mut(&ns).unwrap();
         n.state = TaskState::Running;
+        set_active_stack(n);
         let np = &mut *n as *mut Task;
         let p: &mut Task = a.get_mut(&cur).unwrap();
         let pp = &mut *p as *mut Task;
@@ -562,6 +574,7 @@ pub fn sched_start() -> ! {
     let next_ptr = unsafe {
         let n: &mut Task = s.arena.get_mut(&ns).unwrap();
         n.state = TaskState::Running;
+        set_active_stack(n);
         &mut *n as *mut Task
     };
     *CURRENT_SLOT.lock() = Some(ns);

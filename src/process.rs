@@ -4,6 +4,7 @@
 
 use alloc::collections::BTreeMap;
 use crate::paging::{PageManager, PFlags};
+use crate::ipc::{Msg, Ring};
 use crate::spin::Mutex;
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -30,6 +31,8 @@ pub struct Process {
     code_frame: u64,
     stack_frame: u64,
     msg_frame: u64,
+    ipc_to_user: Ring<64>,
+    ipc_to_kernel: Ring<64>,
 }
 
 static PROCS: Mutex<BTreeMap<u64, Process>> = Mutex::new(BTreeMap::new());
@@ -73,6 +76,8 @@ pub fn create(code: &[u8]) -> Option<u64> {
                 code_frame: code_f,
                 stack_frame: stack_f,
                 msg_frame: msg_f,
+                ipc_to_user: Ring::new(),
+                ipc_to_kernel: Ring::new(),
             },
         );
         Some(pid)
@@ -147,6 +152,8 @@ pub fn wait(pid: u64) -> Option<u64> {
 
 /// Remove an exited process and reclaim its user data frames and private
 /// page-table frames (shared lower tables untouched).
+/// Remove an exited process and reclaim its user data frames and private
+/// page-table frames (shared lower tables untouched).
 pub fn reap(pid: u64) -> bool {
     let proc = {
         let mut procs = PROCS.lock();
@@ -169,7 +176,55 @@ pub fn reap(pid: u64) -> bool {
         false
     }
 }
-
 pub fn state(pid: u64) -> Option<ProcState> {
     PROCS.lock().get(&pid).map(|p| p.state)
+}
+
+
+/// PID of the process whose user task is currently running, if any.
+fn current_pid() -> Option<u64> {
+    let task = crate::sched::current_task_id();
+    let procs = PROCS.lock();
+    procs
+        .values()
+        .find(|p| p.task_id == task && p.state == ProcState::Running)
+        .map(|p| p.pid)
+}
+
+/// SYS_IPC_SEND for the calling process (per-process ring).
+pub fn ipc_send_current(msg: Msg) -> bool {
+    let task = crate::sched::current_task_id();
+    let mut procs = PROCS.lock();
+    match procs.values_mut().find(|p| p.task_id == task && p.state == ProcState::Running) {
+        Some(p) => p.ipc_to_kernel.push(msg),
+        None => false,
+    }
+}
+
+/// SYS_IPC_RECV for the calling process (per-process ring).
+pub fn ipc_recv_current() -> Option<Msg> {
+    let task = crate::sched::current_task_id();
+    let procs = PROCS.lock();
+    procs
+        .values()
+        .find(|p| p.task_id == task && p.state == ProcState::Running)
+        .and_then(|p| p.ipc_to_user.pop())
+}
+
+/// Kernel-side send to a process's user ring.
+pub fn ipc_send(pid: u64, msg: Msg) -> bool {
+    let procs = PROCS.lock();
+    match procs.get(&pid) {
+        Some(p) => p.ipc_to_user.push(msg),
+        None => false,
+    }
+}
+
+/// Kernel-side receive from a process's kernel ring.
+pub fn ipc_recv(pid: u64) -> Option<Msg> {
+    let procs = PROCS.lock();
+    match procs.get(&pid) {
+        Some(p) => p.ipc_to_kernel.pop(),
+        None => None,
+    }
 }

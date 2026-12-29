@@ -79,28 +79,17 @@ const OFF_DONE: usize = 0x28;
 pub struct PerCpu {
     pub cpu_id: u32,
     pub ticks: u64,
-    /// This CPU's LAPIC mapping (virtual address); the AP timer ISR EOIs
-    /// through it so the BSP's global LAPIC_FOR_IRQ stays authoritative.
+    /// This CPU's LAPIC mapping (virtual address).
     pub lapic: u64,
-    /// Kernel stack used by the syscall handler; saved user context follows.
+    /// Top of the current task's kernel stack (updated on every task switch).
     pub kernel_rsp: u64,
-    pub user_rsp: u64,
-    pub user_rip: u64,
-    pub user_rflags: u64,
-    pub user_r8: u64,
-    pub user_r9: u64,
-    pub user_r10: u64,
-    pub user_r11: u64,
+    /// Scratch slot used only during syscall entry to preserve user RSP before
+    /// switching stacks; never shared across a context switch (IF=0 on entry).
+    pub scratch_rsp: u64,
 }
 
 pub const OFF_KERNEL_RSP: usize = core::mem::offset_of!(PerCpu, kernel_rsp);
-pub const OFF_USER_RSP: usize = core::mem::offset_of!(PerCpu, user_rsp);
-pub const OFF_USER_RIP: usize = core::mem::offset_of!(PerCpu, user_rip);
-pub const OFF_USER_RFLAGS: usize = core::mem::offset_of!(PerCpu, user_rflags);
-pub const OFF_USER_R8: usize = core::mem::offset_of!(PerCpu, user_r8);
-pub const OFF_USER_R9: usize = core::mem::offset_of!(PerCpu, user_r9);
-pub const OFF_USER_R10: usize = core::mem::offset_of!(PerCpu, user_r10);
-pub const OFF_USER_R11: usize = core::mem::offset_of!(PerCpu, user_r11);
+pub const OFF_SCRATCH_RSP: usize = core::mem::offset_of!(PerCpu, scratch_rsp);
 
 /// Install the BSP's per-CPU struct and set GS_BASE for syscall handling.
 pub unsafe fn init_bsp() {
@@ -197,13 +186,7 @@ pub unsafe fn alloc_percpu(id: u64) -> u64 {
         ticks: 0,
         lapic: 0,
         kernel_rsp: 0,
-        user_rsp: 0,
-        user_rip: 0,
-        user_rflags: 0,
-        user_r8: 0,
-        user_r9: 0,
-        user_r10: 0,
-        user_r11: 0,
+        scratch_rsp: 0,
     });
     addr
 }

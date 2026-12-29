@@ -17,8 +17,9 @@ pub struct Task {
 - `TaskState`: `Ready`, `Running`, `Finished`.
 - Two compile-time assertions pin `rsp` at offset 8 and `pml4` at offset 16
   (assembly contract).
-- Every task has a 16 KiB kernel stack (`KERNEL_STACK_SIZE = 16 * 1024`)
-  allocated from the kernel heap.
+- Every task has a 32 KiB kernel stack (`KERNEL_STACK_SIZE = 32 * 1024`)
+  allocated from the kernel heap (32 KiB accommodates the syscall frame plus
+  `process::create`/`BTreeMap` insertion).
 - Tasks live in `SchedState.arena: BTreeMap<SlotId, Box<Task>>`; `SlotId` is
   a monotonic `u64` (`next_id` starts at 1).
 - `queue: Vec<SlotId>` is a FIFO round-robin run queue; `current` is the
@@ -122,5 +123,8 @@ Preemption is covered in [Preemption](preemption.md).
 - **T9** — AP bring-up verified (`CPUS_ONLINE >= 2`).
 - **T15** — process lifecycle: create user process, run at CPL=3,
   `SYS_EXIT(42)`, wait/reap verifies the exit code.
+- **T16** — nested lifecycle: a user process calls `SYS_SPAWN` on an embedded
+  child blob, `SYS_WAIT` returns the child's exit code 7, and the parent exits
+  7.
 
 See [SMP](smp.md) for why APs do not schedule tasks yet.

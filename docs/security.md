@@ -7,9 +7,9 @@ applied after the audit, and what is still open.
 
 - **Trusted:** boot firmware/QEMU, kernel image and RAM, kernel-mode tasks
   (including the virtio-blk driver task under QEMU).
-- **Untrusted:** CPL=3 user code (the T11 test task, T15 test process, and any
-  future user process). Device-supplied virtqueue data is only as trusted as
-  QEMU.
+- **Untrusted:** CPL=3 user code (the T11 test task, T15/T16 test processes,
+  and any future user process). Device-supplied virtqueue data is only as
+  trusted as QEMU.
 
 ## Hardening applied
 
@@ -29,15 +29,19 @@ applied after the audit, and what is still open.
    in `SYS_WRITE`/`SYS_IPC_RECV` are bracketed by `stac`/`clac`.
 5. **Isolated user PML4 + process manager.** `clone_pml4_for_user()` clones
    PML4 + `PML4[0]→PDPT[0]→PD[0]`; `src/process.rs` provides create/start/
-   exit/wait/reap with per-process PML4, state and exit code; `SYS_EXIT(a1)`
-   terminates the calling process. T15 verifies a CPL=3 process exiting 42.
+   exit/wait/reap with per-process PML4, state, exit code and IPC rings;
+   `SYS_SPAWN` copies a child blob from the caller's readable page,
+   `SYS_WAIT` blocks for its exit code, `SYS_EXIT(a1)` exits the caller.
+   T15/T16 verify process lifecycle and nested spawn/wait. Syscall frames are
+   built on the per-task kernel stack (32 KiB), so yielding in a syscall
+   cannot clobber another task's user context.
 6. **Driver private page tables.** T13 spawns the block driver with
    `clone_current_pml4_deep()` — every non-huge page-table level is a private
    copy, so driver page-table mutations cannot affect the core.
 7. **Permission-aware syscalls + sanitization.** `SYS_WRITE` reads only
    code/stack/msg and rejects control chars except `\n`/`\r`/`\t`;
    `SYS_IPC_RECV` writes only stack/msg; `SYS_TEST_EXIT` is armed for T11 only.
-8. **SMP + RAM bounds.** PerCpu slots use `size_of::<PerCpu>()` (128 B) stride;
+8. **SMP + RAM bounds.** PerCpu slots use `size_of::<PerCpu>()` (64 B) stride;
    frame span is capped at `bitmap_bytes * 8` (16 GiB for the 512 KiB bitmap).
 9. **ACPI validation.** RSDP signature + standard/extended checksum, SDT length
    (36..1 MiB) + checksum, and MADT entry bounds are validated.
@@ -50,7 +54,8 @@ applied after the audit, and what is still open.
 - Driver still runs in kernel mode with kernel mappings (private page tables,
   shared data frames); isolation is fault containment, not a privilege
   boundary. A true boundary needs a CPL=3/restricted driver service model.
-- Process manager is minimal: kernel-side create/start/wait/reap, no
-  `fork`/user-spawn syscall, single-CPU scheduling only. Reap frees user data
+- Process manager is minimal: `SYS_SPAWN` copies a code blob, no full
+  fork/exec memory copy, single-CPU scheduling only. Reap frees user data
   frames and the process's private page-table frames.
-- IPC rings remain kernel-global (not per-process capability handles).
+- IPC rings are per-process fixed 64-entry arrays (not capability handles);
+  there is no cross-process send syscall.
