@@ -5,8 +5,10 @@
 
 use core::arch::asm;
 use core::fmt::{Arguments, Result, Write};
+use core::sync::atomic::{AtomicBool, Ordering};
 
 pub const COM1: u16 = 0x3F8;
+static PRINT_LOCK: AtomicBool = AtomicBool::new(false);
 
 #[inline]
 pub unsafe fn outb(port: u16, value: u8) {
@@ -76,9 +78,22 @@ impl Write for Serial {
     }
 }
 
-/// Write `args` to COM1. Safe to call before the heap exists.
+/// Write `args` to COM1. Safe to call before the heap exists. The atomic lock
+/// keeps whole lines from different CPUs from interleaving.
 pub fn print(args: Arguments) {
+    while PRINT_LOCK
+        .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+        .is_err()
+    {
+        core::hint::spin_loop();
+    }
     Serial.write_fmt(args).ok();
+    PRINT_LOCK.store(false, Ordering::Release);
+}
+
+/// Break a held print lock (panic path only) so panic output cannot deadlock.
+pub fn force_unlock() {
+    PRINT_LOCK.store(false, Ordering::Release);
 }
 
 #[macro_export]

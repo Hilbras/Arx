@@ -136,6 +136,7 @@ pub fn run() -> ! {
     crate::ipc::benchmark();
     crate::process_test::run();
     crate::percpu_test::run();
+    crate::aptimer_test::run();
     #[cfg(feature = "bench")]
     crate::bench::run();
     #[cfg(feature = "soak")]

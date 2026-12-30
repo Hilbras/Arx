@@ -29,6 +29,7 @@ mod preempt;
 mod process;
 mod process_test;
 mod percpu_test;
+mod aptimer_test;
 mod preempt_test;
 mod serial;
 mod smp;
@@ -215,6 +216,12 @@ pub extern "C" fn kernel_main(boot_info_paddr: u64) -> ! {
         unsafe {
             let base = m.lapic_base.max(lapic::apic_base_paddr());
             if let Some(lapic) = lapic::Lapic::new(&mut pm, base) {
+                // Install the timer gate + LAPIC window and calibrate once
+                // before bring-up, so APs can arm their own LAPIC timers.
+                idt::set_gate(32, preempt::timer_stub_addr());
+                preempt::LAPIC_FOR_IRQ.store(lapic.base_vaddr(), Ordering::SeqCst);
+                let tps = lapic::calibrate(&lapic);
+                lapic::CALIBRATED_TPS.store(tps, Ordering::SeqCst);
                 for c in m.cpus[..m.nr_cpus].iter() {
                     if c.enabled && c.apic_id != 0 {
                         kprintln!("smp: bringing up AP apic_id={}...", c.apic_id);
@@ -455,6 +462,7 @@ pub fn run_self_tests_resume() -> ! {
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
+    crate::serial::force_unlock();
     kprintln!("\nKERNEL PANIC: {}", info);
     loop {
         unsafe { asm!("cli; hlt", options(nomem, nostack)) };

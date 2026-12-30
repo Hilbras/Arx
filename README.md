@@ -38,7 +38,7 @@ The driver-fault test kills the driver task and leaves the core alive.
 | M1 — Boot skeleton | Done: PVH boot under QEMU, serial output. |
 | M2 — Memory | Done: frame bitmap allocator, page tables, kernel heap. |
 | M3 — Scheduler | Done: IDT, exceptions, LAPIC timer, preemptive switching. |
-| M4 — SMP | Done: MADT parse, AP bring-up, per-CPU locked runqueues, AP idle tasks, T17 verifies both CPUs run and finish tasks. |
+| M4 — SMP | Done: MADT parse, AP bring-up, per-CPU locked runqueues, AP timers, T17/T18 verify both CPUs run and preempt tasks. |
 | M5 — IPC/syscalls | Done: syscall/sysret gate, user-mode test task, SPSC rings. |
 | M6 — Driver framework | Done: isolated virtio-blk task, async block API, fault containment. |
 | M7 — Stability/perf | Benchmarks vs Linux recorded (QEMU TCG); 24h soak final verification pending. |

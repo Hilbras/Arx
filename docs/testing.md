@@ -16,7 +16,7 @@ QEMU exit code 133). `run-tests.sh` asserts exit code 67.
 | T6 | `main.rs`, `idt.rs` | intentional `#DE` is caught by the IDT and resumes |
 | T7 | `main.rs` (resume path) | round-robin scheduler: 3 tasks × 100 yields |
 | T8 | `preempt_test.rs` | timer preemption: two non-yielding spinners both advance |
-| T9 | `preempt_test.rs` | `CPUS_ONLINE >= 2` after AP bring-up |
+| T9 | `preempt_test.rs` | `CPUS_ONLINE >= 2` after AP bring-up (APs arm LAPIC timers) |
 | T10 | `ipc.rs` | 20,000 SPSC ring round-trips, payload integrity, timing < 100 µs |
 | T11 | `user_test.rs`, `syscall.rs` | CPL=3 in cloned user PML4, RX code page, does `SYS_WRITE`, checks register preservation, exits via armed `SYS_TEST_EXIT` |
 | T12 | `virtio_blk.rs` | PCI probe, device init, synchronous write/read checksum round-trip |
@@ -25,10 +25,11 @@ QEMU exit code 133). `run-tests.sh` asserts exit code 67.
 | T15 | `process.rs`, `process_test.rs` | user process created in own PML4 runs, exits via `SYS_EXIT(42)`, wait/reap returns 42 |
 | T16 | `process.rs`, `process_test.rs` | user process `SYS_SPAWN`s a child blob, `SYS_WAIT` returns 7, parent exits 7 (boxed `Process` keeps BTreeMap inserts off the 32 KiB stack) |
 | T17 | `percpu_test.rs`, `sched.rs` | four `spawn_any` workers run on both CPU 0 and CPU 1 (`cpu_mask == 0x3`), and all four finish after `STOP` (`done == 4`) |
+| T18 | `aptimer_test.rs`, `sched.rs` | two non-yielding CPU1-pinned spinners both advance under AP LAPIC timer preemption and exit after `STOP` |
 
 A normal boot runs T1–T6 in `run_self_tests`, then continues from the T6
-exception handler into T7–T9, T12–T14, T10, T15, T16, T17, and T11. T11 exits
-QEMU.
+exception handler into T7–T9, T12–T14, T10, T15, T16, T17, T18, and T11. T11
+exits QEMU.
 
 ## Harness (`run-tests.sh`)
 

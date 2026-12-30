@@ -162,9 +162,20 @@ extern "C" fn ap_main(_percpu: *const PerCpu) -> ! {
     }
     crate::cpu::init();
 
-    // Enter the per-CPU scheduler (idle task; cooperative tasks are placed on
-    // this CPU's queue by spawn_any). No AP timer: QEMU TCG's AP LAPIC timer
-    // runs ~1000x too fast; AP tasks yield cooperatively.
+    // Start this CPU's LAPIC timer with the BSP-calibrated interval. Vector 32
+    // and LAPIC_FOR_IRQ were installed before AP bring-up; the shared IDT gate
+    // and per-CPU LAPIC SIVR make the AP preemptible once it enables IF.
+    let vaddr = crate::preempt::LAPIC_FOR_IRQ.load(Ordering::SeqCst);
+    let tps = crate::lapic::CALIBRATED_TPS.load(Ordering::SeqCst);
+    if vaddr != 0 && tps != 0 {
+        let lapic = crate::lapic::Lapic::from_vaddr(vaddr);
+        lapic.enable();
+        let interval = ((tps / 50).max(1000).min(u32::MAX as u64)) as u32;
+        lapic.timer_start_periodic(interval);
+    }
+
+    // Enter the per-CPU scheduler (idle task; tasks are placed on this CPU's
+    // queue by spawn_any or stolen from another CPU).
     crate::sched::ap_start();
 }
 

@@ -118,7 +118,7 @@ pub fn run() -> ! {
     let lapic = crate::lapic::Lapic::from_vaddr(lapic_vaddr);
     lapic.timer_start_periodic(interval);
     unsafe { core::arch::asm!("sti", options(nomem, nostack, preserves_flags)) };
-    let mut last_timer_ticks = crate::preempt::TIMER_TICKS.load(Ordering::SeqCst);
+    let mut last_bsp_ticks = crate::preempt::PER_CPU_TIMER_TICKS[0].load(Ordering::Relaxed);
 
     let mut round = 0u64;
     loop {
@@ -133,6 +133,7 @@ pub fn run() -> ! {
             let total = unsafe { (*frames).frames_total() };
             let (heap_used, heap_allocs, heap_frees) = crate::heap::KERNEL_HEAP.stats();
             let timer_ticks = crate::preempt::TIMER_TICKS.load(Ordering::SeqCst);
+            let bsp_ticks = crate::preempt::PER_CPU_TIMER_TICKS[0].load(Ordering::Relaxed);
             kprintln!(
                 "SOAK epoch={} frames={}/{} heap={} allocs={} frees={} worker_ticks={} timer_ticks={}",
                 round,
@@ -146,8 +147,8 @@ pub fn run() -> ! {
             );
             crate::test::check(used == baseline, "M7 soak frame leak");
             crate::test::check(heap_used < 1024 * 1024, "M7 soak heap leak");
-            crate::test::check(timer_ticks > last_timer_ticks, "M7 soak timer ticks stalled");
-            last_timer_ticks = timer_ticks;
+            crate::test::check(bsp_ticks > last_bsp_ticks, "M7 soak timer ticks stalled");
+            last_bsp_ticks = bsp_ticks;
         }
         crate::sched::sched_yield();
     }

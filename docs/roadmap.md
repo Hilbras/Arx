@@ -10,7 +10,7 @@ records are kept locally in `.tmp/` (git-ignored).
 | M1 — Boot skeleton | PVH boot under QEMU, serial output | `Hilbras Arx kernel` banner in `.tmp/test-serial.log` |
 | M2 — Memory | frame bitmap, page tables, 16 MiB heap | T1–T5 |
 | M3 — Scheduler | IDT exceptions, LAPIC timer, preemptive switching | T6–T8 |
-| M4 — SMP | MADT parse, AP bring-up, 2 CPUs online | T9 |
+| M4 — SMP | MADT parse, AP bring-up, per-CPU queues and LAPIC timers | T9, T17, T18 |
 | M5 — IPC/syscalls | `syscall`/`sysret`, CPL=3 task, SPSC rings | T10, T11 |
 | M6 — Driver framework | isolated virtio-blk task, async block API, fault containment | T12–T14 |
 
@@ -33,7 +33,13 @@ Done:
   and a switch handoff (`pending_prev` + `finish_handoff`) so a yielding task
   is never stealable before `switch_to` saves its `rsp`. `Process` is boxed
   in the process map, removing a BTreeMap stack overflow on the `SYS_SPAWN`
-  path.
+  path. Serial output uses an atomic line lock.
+- AP timer preemption: LAPIC timer gate + calibration are installed before AP
+  bring-up; each AP enables its LAPIC SIVR and arms its own 50 Hz timer. T18
+  proves two non-yielding CPU1 spinners are preempted. Soak timer-stall check
+  now reads the BSP's per-CPU tick counter.
+- Memory footprint: full harness passes at 20 MiB guest RAM (18 MiB fails
+  reserving the 16 MiB heap); test/soak harnesses use `-m 64M`.
 
 Pending evidence:
 
@@ -44,8 +50,8 @@ Pending evidence:
 ## Planned next steps
 
 1. **Soak completion** — run the full 24h soak and record the result.
-2. **AP timer + remaining contention** — give APs a timer (carefully, given
-   QEMU TCG); lock serial output; reduce cross-CPU stealing overhead; RCU-style
+2. **Remaining contention** — move the kernel heap off its single global lock
+   (slab/per-CPU caches), reduce cross-CPU stealing overhead, RCU-style
    read-mostly structures where needed.
 3. **Memory** — slab/size-class allocator instead of first-fit free-list;
    huge pages; PCID to reduce TLB flushes.
@@ -66,9 +72,8 @@ Pending evidence:
 
 ## Known gaps / limits (honest list)
 
-- Scheduler uses per-CPU queues behind per-CPU locks, but AP scheduling is
-  cooperative (no AP timer) and process tasks are pinned to CPU 0; the heap
-  and serial console still use global locks.
+- Scheduler uses per-CPU preemptive LAPIC timers and per-CPU locks, but
+  process tasks are pinned to CPU 0; the kernel heap still uses a global lock.
 - Minimal process manager (create/start/wait/reap, `SYS_SPAWN`/`SYS_WAIT`/
   `SYS_EXIT`, per-process IPC rings, reaps data + private page-table frames);
   driver runs as kernel mode with private page tables (fault containment, not

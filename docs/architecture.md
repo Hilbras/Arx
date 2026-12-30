@@ -50,11 +50,13 @@ See [Modules](modules.md) for the source/module map.
 7. Map the heap at 4 GiB, initialise `KERNEL_HEAP`.
 8. Parse ACPI (RSDP from PVH) to find the MADT and LAPIC base.
 9. Mask the PIC, install the IDT.
-10. Bring up APs listed as enabled in the MADT.
-11. Run self-tests T1–T17; on success continue into T7–T9 scheduling tests,
+10. Map the BSP LAPIC, register timer vector 32, set `LAPIC_FOR_IRQ` and
+    calibrate LAPIC ticks once, then bring up APs listed as enabled in the
+    MADT (each AP enables its own LAPIC and arms its timer).
+11. Run self-tests T1–T18; on success continue into T7–T9 scheduling tests,
     virtio-blk tests, IPC benchmark, T15/T16 process lifecycle tests, T17
-    per-CPU scheduling, and finally the CPL=3 T11 user task which exits QEMU
-    with `TEST RESULT: PASS` (exit 67).
+    per-CPU scheduling, T18 AP timer preemption, and finally the CPL=3 T11
+    user task which exits QEMU with `TEST RESULT: PASS` (exit 67).
 
 With `--features bench` the flow additionally runs benchmarks before exiting.
 With `--features soak` it enters the soak loop instead of the user task.
@@ -78,8 +80,8 @@ With `--features soak` it enters the soak loop instead of the user task.
 ## Current limitations (summary)
 
 - Per-CPU runqueues use per-CPU locks (`CPUS[cpu]`) with a switch handoff
-  protocol; AP tasks are cooperative (no AP timer), and process tasks are
-  pinned to CPU 0 (see [SMP](smp.md)).
+  protocol; both BSP and APs have preemptive LAPIC timers, and process tasks
+  are pinned to CPU 0 (see [SMP](smp.md)).
 - Process manager is minimal: kernel create/start/wait/reap plus user
   `SYS_SPAWN`/`SYS_WAIT`/`SYS_EXIT`; no fork/exec. `Process` values are boxed
   in the process map to keep BTreeMap insertion off the kernel stack.

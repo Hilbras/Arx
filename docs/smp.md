@@ -3,7 +3,8 @@
 The BSP discovers CPUs through ACPI MADT, brings secondary CPUs online with
 INIT-SIPI-SIPI, and each CPU runs its own scheduler loop: per-CPU runqueues
 (protected by per-CPU locks, no global scheduler lock), an idle task on every
-AP, and `CPU_ANY` tasks that can run on or be stolen by any online CPU.
+AP, per-CPU LAPIC timers (preemptive on both BSP and APs), and `CPU_ANY` tasks
+that can run on or be stolen by any online CPU.
 
 ## ACPI discovery (`src/acpi.rs`)
 
@@ -84,26 +85,32 @@ segment and the second (after `EFER.LME`+paging) targets the 64-bit one.
 - Increments `CPUS_ONLINE` (initial value 1 for the BSP).
 - Loads the kernel GDT (`smp::load_kernel_gdt()`), the shared IDT
   (`idt::load()`), and enables SMEP/SMAP (`cpu::init()`).
+- Enables this CPU's local APIC (`Lapic::enable` / SIVR) and arms its own
+  LAPIC timer with the BSP-calibrated 50 Hz interval. Vector 32's gate and
+  `LAPIC_FOR_IRQ` are installed, and the LAPIC timer calibrated once, before
+  AP bring-up in `main.rs`.
 - Calls `sched::ap_start()`: creates the CPU-affine `ap_idle` task and switches
   into it. The idle loop spins briefly and calls `sched_yield()`, picking up
   `spawn_any` tasks assigned to or stolen onto this CPU.
 
-There is no AP timer: QEMU TCG runs the AP LAPIC timer ~1000× too fast and
-wedges the BSP, so AP scheduling is cooperative. AP workers must yield.
+Both BSP and APs are preemptible via their local LAPIC timer (vector 32). The
+earlier AP-timer wedge was avoided by registering the timer gate and
+calibration before bring-up and enabling each AP's own SIVR; T18 verifies
+preemption on CPU 1.
 
 ## Per-CPU scheduler summary
 
 - `CpuSched` (`CPUS[cpu]` mutex) holds each CPU's queue, `current` task and
   `pending_prev` handoff slot; `MAX_CPUS = 32`.
 - `spawn_any`/`spawn_with_arg_any` place tasks on the least-loaded online CPU;
-  pinned spawns stay on CPU 0.
+  `spawn_with_affinity` pins to a chosen CPU; default spawns stay CPU 0 pinned.
 - Idle CPUs steal `Ready` `CPU_ANY` or CPU-affine tasks by locking one victim
   queue at a time (no nested CPU locks).
 - `PerCpu.in_sched` and `PerCpu.current_task` make scheduler flags per-CPU.
 - A leaving task stays in `pending_prev` until the newly resumed task calls
   `finish_handoff()`, so a remote CPU can never steal a task before
   `switch_to` saves its `rsp`.
-- `CPUS_ONLINE` is an `AtomicU32` used by T9/T17.
+- `CPUS_ONLINE` is an `AtomicU32` used by T9/T17/T18.
 - `BSP_PML4` stores the BSP's PML4 physical address as `u32` (frames fit
   below 4 GiB in QEMU configurations).
 
@@ -113,11 +120,11 @@ wedges the BSP, so AP scheduling is cooperative. AP workers must yield.
 - **T17** — four `spawn_any` workers record their `cpu_id`; both CPU 0 and
   CPU 1 must make progress (`cpu_mask == 0x3`), then all four must report
   `DONE` after `STOP` (`done == 4`), exercising Finished-task handoff.
+- **T18** — two non-yielding CPU1-pinned spinners both advance and CPU1's
+  per-CPU timer tick counter increases, proving AP timer preemption.
 
 ## Next steps
 
-1. Give the AP its own timer (carefully, given TCG timing) so AP tasks are
-   preemptible rather than cooperative.
-2. Reduce cross-CPU stealing traffic and add load metrics; move serial output
-   behind a lock; add RCU-style read-mostly structures where needed.
-3. Add CPU hotplug/topology awareness (NUMA placement).
+1. Reduce cross-CPU stealing traffic and add load metrics; RCU-style
+   read-mostly structures where needed.
+2. Add CPU hotplug/topology awareness (NUMA placement).

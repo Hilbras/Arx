@@ -5,8 +5,9 @@
 - 256 16-byte gate entries in `static mut IDT`.
 - Gate encoding: interrupt gate (`0x8E`), DPL 0, selector `0x08`.
 - `init()` installs stubs for vectors 0–31 and executes `lidt`.
-- Vector 32 is installed later via `idt::set_gate(32, preempt::timer_stub_addr())`
-  once the LAPIC is mapped (T8).
+- Vector 32 is installed in `main.rs` via `idt::set_gate(32, preempt::timer_stub_addr())`
+  before AP bring-up (main calibrates the LAPIC once and stores `CALIBRATED_TPS`;
+  T8 reuses the calibration and starts the BSP timer).
 
 ### Stub protocol
 
@@ -51,8 +52,9 @@ with exception gates. LAPIC is the only interrupt source used.
 
 - Base physical address read from `IA32_APIC_BASE` MSR `0x1B`.
 - `Lapic::new(pm, paddr)` maps two pages at `0x1_0100_0000` with
-  `PRESENT | WRITABLE | NO_CACHE | NO_EXEC`, then writes `0x1FF` to the
-  spurious-interrupt vector register (`0xF0`) to enable the APIC.
+  `PRESENT | WRITABLE | NO_CACHE | NO_EXEC`, then enables the LAPIC via
+  `enable()` (`0x1FF` to SIVR `0xF0`). Each AP maps the same window and calls
+  `enable()` on its own LAPIC before arming its timer.
 - Register offsets: ID `0x20`, EOI `0xB0`, SIVR `0xF0`, LVT timer `0x320`,
   timer initial count `0x380`, current count `0x390`, DCR `0x3E0`,
   ICR low `0x300`, ICR high `0x310`.
@@ -62,7 +64,8 @@ with exception gates. LAPIC is the only interrupt source used.
   ICR registers (physical destination mode, assert, edge).
 - `calibrate(lapic)`: runs the LAPIC timer at `/16` against a ~50 ms PIT
   channel-2 one-shot, computes ticks/second (`elapsed * 20`). Result is cached
-  in `CALIBRATED_TPS`.
+  in `CALIBRATED_TPS`; main calibrates once before AP bring-up and each AP
+  arms its own timer with the same interval.
 - `wait_us(us)`: busy-wait via PIT channel 0 one-shot (`~1.193 MHz`).
 
 ### Timer interrupt path (`src/preempt.rs`)
@@ -80,7 +83,9 @@ timer_stub (naked):
 - Because `preempt_tick` may context-switch away, the interrupted task's
   stack pointer is saved by `switch_to`; when it is later resumed, execution
   returns inside `timer_c` and the stub pops the trap frame and `iretq`s.
-- `TIMER_TICKS` counts delivered timer interrupts.
+- `TIMER_TICKS` counts all delivered timer interrupts; per-CPU counts live in
+  `PER_CPU_TIMER_TICKS[cpu]` (CPU 0 = BSP, CPU 1+ = APs; also used by soak to
+  assert the BSP timer has not stalled).
 
 ## TSC calibration (`src/tsc.rs`)
 

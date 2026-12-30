@@ -55,6 +55,10 @@ applied after the audit, and what is still open.
     `finish_handoff()`, so another CPU cannot steal it before `switch_to`
     saves its `rsp`; `kill_task` only removes queued `Ready` tasks, never a
     task currently running on another CPU.
+12. **AP timer + serial line lock.** Each AP enables its own LAPIC SIVR and
+    arms a calibrated LAPIC timer; the timer gate/calibration exist before AP
+    bring-up. `serial::print` takes an atomic line lock so concurrent CPUs do
+    not interleave output; the panic handler force-unlocks it before printing.
 
 ## Remaining gaps
 
@@ -64,8 +68,7 @@ applied after the audit, and what is still open.
 - Process manager is minimal: `SYS_SPAWN` copies a code blob, no full
   fork/exec memory copy; process tasks are pinned to CPU 0. Reap frees user
   data frames and the process's private page-table frames.
-- Scheduler queues use per-CPU locks, but AP tasks are cooperative (no AP
-  timer), process tasks are pinned to CPU 0, and the kernel heap/serial console
-  still use global locks.
+- Scheduler queues use per-CPU locks and both BSP/AP timer preemption; process
+  tasks are still pinned to CPU 0, and the kernel heap still uses a global lock.
 - IPC rings are per-process fixed 64-entry arrays (not capability handles);
   there is no cross-process send syscall.

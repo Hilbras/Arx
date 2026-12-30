@@ -140,10 +140,11 @@ task idles with `sti; hlt`.
 dummy `prev`). It never returns.
 
 `ap_start()` is called by each secondary CPU after loading the kernel GDT,
-IDT, and `cpu::init()`: it creates a CPU-affine `ap_idle` task (spin +
-`sched_yield` loop), marks it `Running`, sets `current[cpu]`, and switches to
-it with a per-CPU dummy `prev`. AP tasks are cooperative: there is no AP
-timer, so workers must yield to share the CPU.
+IDT, and `cpu::init()` and arming its calibrated LAPIC timer: it creates a
+CPU-affine `ap_idle` task (spin + `sched_yield` loop), marks it `Running`, sets
+`current[cpu]`, and switches to it with a per-CPU dummy `prev`. Both BSP and
+APs are preemptive via vector 32; T17 and T18 exercise per-CPU scheduling and
+AP timer preemption.
 
 Preemption is covered in [Preemption](preemption.md).
 
@@ -159,7 +160,7 @@ Preemption is covered in [Preemption](preemption.md).
 
 | Item | Purpose |
 |---|---|
-| `spawn`, `spawn_any`, `spawn_with_pml4` | create tasks |
+| `spawn`, `spawn_any`, `spawn_with_pml4`, `spawn_with_affinity` | create tasks |
 | `spawn_with_arg`, `spawn_with_arg_pml4`, `spawn_with_arg_any` | create tasks with one u64 argument |
 | `sched_yield`, `sched_start`, `ap_start` | scheduling entry points (BSP / AP) |
 | `preempt_tick` | timer-ISR preemption |
@@ -185,5 +186,8 @@ Preemption is covered in [Preemption](preemption.md).
 - **T17** — per-CPU scheduler: four `spawn_any` workers must make progress on
   both CPU 0 and CPU 1 (`cpu_mask == 0x3`), then all four must finish after
   `STOP` (`done == 4`), exercising cross-CPU queues and Finished-task handoff.
+- **T18** — AP timer preemption: two non-yielding CPU1-pinned spinners must
+  both advance, and `PER_CPU_TIMER_TICKS[1]` must increase; then both exit
+  after `STOP`.
 
 See [SMP](smp.md) for AP bring-up and per-CPU limits.

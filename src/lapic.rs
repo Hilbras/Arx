@@ -39,8 +39,13 @@ impl Lapic {
         }
         let lapic = Lapic { base_vaddr: LAPIC_VADDR };
         // Enable: spurious-interrupt vector register bit 8 (APIC enable), vector 0xFF.
-        lapic.write(REG_SIVR, 0x1FF);
+        lapic.enable();
         Some(lapic)
+    }
+
+    /// Enable this CPU's local APIC (SIVR bit 8, spurious vector 0xFF).
+    pub fn enable(&self) {
+        self.write(REG_SIVR, 0x1FF);
     }
 
     /// Wrap an already-mapped LAPIC window (the vaddr saved in LAPIC_FOR_IRQ).

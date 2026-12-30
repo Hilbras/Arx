@@ -78,3 +78,6 @@ pub fn timer_stub_addr() -> u64 {
 
 /// Hook so T8 can assert ticks actually happened.
 pub static TIMER_TICKS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+/// Per-CPU timer interrupt counters (indexed by CPU index, up to 32 CPUs).
+pub static PER_CPU_TIMER_TICKS: [core::sync::atomic::AtomicU64; 32] =
+    [const { core::sync::atomic::AtomicU64::new(0) }; 32];

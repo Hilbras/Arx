@@ -19,7 +19,7 @@ what is implemented versus planned.
 | [Syscalls & User Mode](user-mode.md) | `syscall`/`sysret` ABI, dispatcher, CPL=3 test task |
 | [IPC](ipc.md) | Shared-memory SPSC rings and the IPC benchmark |
 | [Drivers](drivers.md) | Legacy virtio-blk driver, isolated driver task, async block API |
-| [Testing](testing.md) | Self-tests T1–T17, QEMU harness, soak and bench modes |
+| [Testing](testing.md) | Self-tests T1–T18, QEMU harness, soak and bench modes |
 | [Building](building.md) | Toolchain, build/run commands, features, troubleshooting |
 | [Reference](reference.md) | Constants: addresses, ports, MSRs, syscall numbers, tests |
 | [Roadmap](roadmap.md) | Milestone status and next steps |
@@ -52,6 +52,5 @@ working plan, benchmark logs, soak/test timing logs, and the AI handoff memory
   but the recorded 24-hour soak log does not contain a final completion marker,
   so M7 should be treated as pending final verification.
 - Per-CPU scheduler queues use per-CPU locks (no global scheduler lock) with a
-  switch handoff protocol; APs run `spawn_any` tasks cooperatively alongside a
-  per-CPU idle task, and APs have no timer yet. See [SMP](smp.md) and
-  [Roadmap](roadmap.md).
+  switch handoff protocol; BSP and APs both run preemptive LAPIC timers and
+  each AP has its own idle task. See [SMP](smp.md) and [Roadmap](roadmap.md).

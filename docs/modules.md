@@ -13,16 +13,17 @@
 | `paging.rs` | Page tables: `PFlags`, `PageTable`, `PageManager` (map/unmap/translate, clones) |
 | `heap.rs` | Kernel heap (`KernelHeap`, `GlobalAlloc`) |
 | `memops.rs` | Freestanding `memset`/`memcpy`/`memmove`/`memcmp`/`strlen` |
-| `serial.rs` | COM1 16550 UART and `kprint!`/`kprintln!` |
+| `serial.rs` | COM1 16550 UART, atomic line lock, `kprint!`/`kprintln!` |
 | `spin.rs` | IRQ-safe spinlock `Mutex<T>` |
 | `acpi.rs` | RSDP → RSDT/XSDT → MADT parse; CPU and LAPIC list |
 | `idt.rs` | IDT, exception stubs, `exc_dispatch`, fault containment hooks |
 | `pic.rs` | Mask the legacy 8259 PIC |
-| `lapic.rs` | LAPIC mapping, timer programming, PIT-based calibration, INIT/SIPI |
-| `smp.rs` | Per-CPU structs (GS base, current task, in_sched), AP bring-up, AP entry `ap_main` |
-| `preempt.rs` | Timer trap frame, naked ISR stub, `timer_c`, `TIMER_TICKS` |
+| `lapic.rs` | LAPIC mapping/enable, time/vector programming, PIT calibration, INIT/SIPI |
+| `smp.rs` | Per-CPU structs (GS base, current task, in_sched), AP bring-up, AP timer + entry `ap_main` |
+| `preempt.rs` | Timer trap frame, naked ISR stub, `timer_c`, per-CPU `TIMER_TICKS` |
 | `preempt_test.rs` | T8 (preemption) and T9 (multi-CPU) self-tests |
 | `percpu_test.rs` | T17 per-CPU scheduler workers across online CPUs |
+| `aptimer_test.rs` | T18 AP timer preemption test (CPU1-pinned spinners) |
 | `sched.rs` | `Arc<Task>` kernel stacks, per-CPU locked queues/affinity/stealing, switch handoff, preemption, kill |
 | `syscall.rs` | `syscall`/`sysret` entry, MSR setup, dispatcher, `jump_to_user` |
 | `process.rs` | Process manager: boxed `Process` map, per-process PML4, state/exit code, per-process IPC rings, wait/reap |

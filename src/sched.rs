@@ -186,6 +186,11 @@ pub fn spawn_with_arg_any(f: fn(u64), arg: u64) -> u64 {
     push_task(Task::spawn_arg(next_id(), f, arg, crate::paging::current_pml4(), CPU_ANY))
 }
 
+/// Spawn a task pinned to an explicit CPU affinity (`CPU_ANY` allowed).
+pub fn spawn_with_affinity(f: fn(), affinity: u32) -> u64 {
+    push_task(Task::spawn(next_id(), f, crate::paging::current_pml4(), affinity))
+}
+
 impl Task {
     /// Build a fresh kernel stack matching task_switch.s's saved-register
     /// image, so the first switch_to rets into task_entry with the fn
@@ -493,14 +498,17 @@ pub fn sched_yield() {
     }
 }
 
-/// Timer-tick preemption: called from the timer ISR on the BSP with a pointer
-/// to the full trapframe on the current task's kernel stack.
+/// Timer-tick preemption: called from the timer ISR on the local CPU with a
+/// pointer to the full trapframe on the current task's kernel stack.
 pub fn preempt_tick(_frame: *const crate::preempt::TrapFrame) {
     if smp::in_sched() {
         return;
     }
     let cpu = cpu_index();
     crate::preempt::TIMER_TICKS.fetch_add(1, Ordering::SeqCst);
+    if cpu < crate::preempt::PER_CPU_TIMER_TICKS.len() {
+        crate::preempt::PER_CPU_TIMER_TICKS[cpu].fetch_add(1, Ordering::Relaxed);
+    }
     let local = {
         let mut c = CPUS[cpu].lock();
         match c.current.as_ref() {

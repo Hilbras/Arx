@@ -27,15 +27,15 @@ throughput.
 
 1. **Scheduler** — implemented: per-CPU round-robin runqueues behind per-CPU
    locks with affinity, idle stealing, and a switch handoff protocol;
-   preemptive BSP ticks, cooperative AP scheduling, 32 KiB task stacks.
-   Planned: AP timer, topology/NUMA placement.
+   preemptive BSP and AP LAPIC ticks from shared calibration, 32 KiB task
+   stacks. Planned: topology/NUMA placement.
 2. **Memory manager** — implemented: 4 KiB frame bitmap, page tables, free-list
    heap, demand faults. Planned: slab/size-class allocator, huge pages.
 3. **Syscall/IPC path** — implemented: syscall/sysret gate and SPSC shared rings.
    Planned: true batched wakeups, fewer traps per message.
-4. **Locking & concurrency** — implemented: per-CPU scheduler locks and
-   PerCpu flags; switch handoff prevents premature stealing. Remaining: serial
-   output lock, heap allocator lock, RCU-style read-mostly structures.
+4. **Locking & concurrency** — implemented: per-CPU scheduler locks, serial
+   line lock, PerCpu flags; switch handoff prevents premature stealing.
+   Remaining: heap allocator lock, RCU-style read-mostly structures.
 5. **I/O stack** — implemented: legacy virtio-blk split virtqueue, shared guest
    frames, async submit/wait rings. Planned: interrupt coalescing, zero-copy
    user buffers.
@@ -62,8 +62,8 @@ self-tests gate every milestone; measured numbers are recorded in `.tmp/`.
 - **M2 — Memory.** Physical frame allocator, virtual paging, heap allocator. Done.
 - **M3 — Scheduler.** IDT, exceptions, LAPIC timer, preemptive task switching. Done.
 - **M4 — SMP.** MADT parse, AP bring-up, 2 CPUs online, per-CPU locked
-  scheduler queues with `spawn_any`/stealing and AP idle tasks. Done. AP tasks
-  are cooperative and an AP timer remains future work.
+  scheduler queues with `spawn_any`/stealing, AP idle tasks and per-CPU LAPIC
+  timers. Done.
 - **M5 — IPC/syscalls.** syscall/sysret gate, user-mode test task, SPSC rings,
   measured IPC round-trip. Done.
 - **M6 — Driver framework.** Isolated virtio-blk task, async block API,
