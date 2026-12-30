@@ -227,7 +227,6 @@ unsafe fn alloc_queue() -> u64 {
 struct Device {
     io: u16,
     queue_frame: u64,
-    data_frame: u64,
     qsize: usize,
     used_generation: u16,
 }
@@ -256,7 +255,6 @@ impl Device {
         crate::test::check(qsize >= 8 && qsize <= 256, "T12 bad virtqueue size");
 
         let queue_frame = alloc_queue();
-        let data_frame = alloc_zeroed();
         // QEMU's legacy vring uses 4096-byte alignment: desc at 0, avail at
         // desc + 16*num, used at the next 4 KiB boundary.
         let avail_off = qsize * core::mem::size_of::<Desc>();
@@ -266,7 +264,7 @@ impl Device {
         io_write32(io, VIRTIO_PCI_QUEUE_PFN, (queue_frame >> 12) as u32);
         io_write8(io, VIRTIO_PCI_STATUS, STATUS_DRIVER_OK);
 
-        Device { io, queue_frame, data_frame, qsize, used_generation: 0 }
+        Device { io, queue_frame, qsize, used_generation: 0 }
     }
 
     unsafe fn avail_off(&self) -> usize {
@@ -403,7 +401,7 @@ pub fn wait(id: u64) -> u8 {
     crate::test::fail("T13 block request timed out")
 }
 
-fn driver_main() {
+extern "C" fn driver_main() {
     DRIVER_READY.store(true, Ordering::SeqCst);
     loop {
         if FAULT_REQUESTED.swap(false, Ordering::SeqCst) {
@@ -425,6 +423,7 @@ fn driver_main() {
                 crate::test::fail("T13 stale block submission generation");
             }
             let st = unsafe {
+                #[allow(static_mut_refs)] // driver is the sole device owner
                 DEVICE.as_mut()
                     .unwrap_or_else(|| crate::test::fail("T13 block device not initialized"))
                     .request(cmd.write, cmd.sector, cmd.data_frame)
@@ -472,7 +471,7 @@ pub fn run_test() {
     // Hand the device to a task with its own top-level page table. The core
     // only touches the device through the submission/completion rings.
     unsafe { DEVICE = Some(dev) };
-    let driver_pml4 = unsafe {
+    let driver_pml4 = {
         crate::page_manager()
             .clone_current_pml4_deep()
             .unwrap_or_else(|| crate::test::fail("T13 cannot allocate driver PML4"))

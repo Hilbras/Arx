@@ -10,7 +10,7 @@ static WORK: AtomicU64 = AtomicU64::new(0);
 static DONE: AtomicU64 = AtomicU64::new(0);
 static STOP: AtomicBool = AtomicBool::new(false);
 
-fn worker() {
+extern "C" fn worker() {
     let cpu = crate::smp::cpu_id().min(63);
     CPU_MASK.fetch_or(1u64 << cpu, Ordering::SeqCst);
     while !STOP.load(Ordering::Relaxed) {

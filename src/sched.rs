@@ -24,6 +24,7 @@ pub const MAX_CPUS: usize = 32;
 /// Affinity value meaning "any online CPU".
 pub const CPU_ANY: u32 = u32::MAX;
 
+#[allow(improper_ctypes)]
 extern "C" {
     fn switch_to(prev: *mut Task, next: *mut Task);
 }
@@ -44,7 +45,9 @@ pub struct Task {
     pub rsp: u64,
     pub pml4: u64,
     state: AtomicU8,
-    pub stack: Box<[u8]>,
+    /// Kernel stack lives here; the assembly only touches id/rsp/pml4, so the
+    /// heap pointer field never crosses the FFI boundary.
+    stack: Box<[u8]>,
     ticks: AtomicU64,
     pub affinity: u32,
 }
@@ -109,7 +112,7 @@ impl CpuSched {
         CpuSched { queue: Vec::new(), current: None, pending_prev: None }
     }
     fn take_ready(&mut self) -> Option<Arc<Task>> {
-        let mut i = 0;
+        let i = 0;
         while i < self.queue.len() {
             if self.queue[i].state() == TaskState::Ready {
                 return Some(self.queue.remove(i));
@@ -157,37 +160,27 @@ fn next_id() -> SlotId {
 
 /// Default spawn: pinned to BSP (CPU 0) for deterministic single-CPU tests and
 /// user/process transitions.
-pub fn spawn(f: fn()) -> u64 {
+pub fn spawn(f: extern "C" fn()) -> u64 {
     push_task(Task::spawn(next_id(), f, crate::paging::current_pml4(), 0))
 }
 
 /// Spawn a task that may run on any online CPU (placed on the least-loaded).
-pub fn spawn_any(f: fn()) -> u64 {
+pub fn spawn_any(f: extern "C" fn()) -> u64 {
     push_task(Task::spawn(next_id(), f, crate::paging::current_pml4(), CPU_ANY))
 }
 
 /// Spawn a task with an explicit top-level page table (BSP affinity).
-pub fn spawn_with_pml4(f: fn(), pml4: u64) -> u64 {
+pub fn spawn_with_pml4(f: extern "C" fn(), pml4: u64) -> u64 {
     push_task(Task::spawn(next_id(), f, pml4, 0))
 }
 
-/// Spawn a task taking one u64 argument, on the current PML4 (BSP affinity).
-pub fn spawn_with_arg(f: fn(u64), arg: u64) -> u64 {
-    spawn_with_arg_pml4(f, arg, crate::paging::current_pml4())
-}
-
 /// Spawn a task taking one u64 argument, with an explicit PML4 (BSP affinity).
-pub fn spawn_with_arg_pml4(f: fn(u64), arg: u64, pml4: u64) -> u64 {
+pub fn spawn_with_arg_pml4(f: extern "C" fn(u64), arg: u64, pml4: u64) -> u64 {
     push_task(Task::spawn_arg(next_id(), f, arg, pml4, 0))
 }
 
-/// Spawn a task taking one u64 argument, runnable on any online CPU.
-pub fn spawn_with_arg_any(f: fn(u64), arg: u64) -> u64 {
-    push_task(Task::spawn_arg(next_id(), f, arg, crate::paging::current_pml4(), CPU_ANY))
-}
-
 /// Spawn a task pinned to an explicit CPU affinity (`CPU_ANY` allowed).
-pub fn spawn_with_affinity(f: fn(), affinity: u32) -> u64 {
+pub fn spawn_with_affinity(f: extern "C" fn(), affinity: u32) -> u64 {
     push_task(Task::spawn(next_id(), f, crate::paging::current_pml4(), affinity))
 }
 
@@ -195,7 +188,7 @@ impl Task {
     /// Build a fresh kernel stack matching task_switch.s's saved-register
     /// image, so the first switch_to rets into task_entry with the fn
     /// pointer in R12 (switch_to pops r12 from the image).
-    fn spawn(id: u64, f: fn(), pml4: u64, affinity: u32) -> Arc<Task> {
+    fn spawn(id: u64, f: extern "C" fn(), pml4: u64, affinity: u32) -> Arc<Task> {
         let mut stack = alloc::vec![0u8; KERNEL_STACK_SIZE].into_boxed_slice();
         let top = stack.as_mut_ptr() as u64 + KERNEL_STACK_SIZE as u64;
         let entry = ((top - 8) & !0xF) as *mut u64;
@@ -207,7 +200,7 @@ impl Task {
             slot(24).write_volatile(0);         // r15
             slot(16).write_volatile(0);         // rbp
             slot(8).write_volatile(0);          // rbx
-            entry.write_volatile(task_entry as u64);
+            entry.write_volatile(task_entry as *const () as u64);
         }
         Arc::new(Task {
             id,
@@ -221,7 +214,7 @@ impl Task {
     }
 
     /// Same as `spawn` but carries one argument in r13 for task_entry_arg.
-    fn spawn_arg(id: u64, f: fn(u64), arg: u64, pml4: u64, affinity: u32) -> Arc<Task> {
+    fn spawn_arg(id: u64, f: extern "C" fn(u64), arg: u64, pml4: u64, affinity: u32) -> Arc<Task> {
         let mut stack = alloc::vec![0u8; KERNEL_STACK_SIZE].into_boxed_slice();
         let top = stack.as_mut_ptr() as u64 + KERNEL_STACK_SIZE as u64;
         let entry = ((top - 8) & !0xF) as *mut u64;
@@ -233,7 +226,7 @@ impl Task {
             slot(24).write_volatile(0);
             slot(16).write_volatile(0);
             slot(8).write_volatile(0);
-            entry.write_volatile(task_entry_arg as u64);
+            entry.write_volatile(task_entry_arg as *const () as u64);
         }
         Arc::new(Task {
             id,
@@ -306,32 +299,15 @@ unsafe extern "C" fn task_entry_arg() -> ! {
     );
 }
 
-extern "C" fn task_run(f: fn()) {
+extern "C" fn task_run(f: extern "C" fn()) {
     unsafe { asm!("sti", options(nomem, nostack, preserves_flags)) };
     f();
 }
 
-extern "C" fn task_run_arg(f: fn(u64), arg: u64) {
+extern "C" fn task_run_arg(f: extern "C" fn(u64), arg: u64) {
     unsafe { asm!("sti", options(nomem, nostack, preserves_flags)) };
     f(arg);
 }
-
-/// Legacy vector-32 timer ISR (preempt.rs timer_stub is the active one).
-#[unsafe(naked)]
-unsafe extern "C" fn timer_isr() -> ! {
-    core::arch::naked_asm!(
-        "call {body}",
-        "add rsp, 24",
-        "iretq",
-        body = sym timer_tick_count,
-    );
-}
-
-extern "C" fn timer_tick_count() {
-    TICKS.fetch_add(1, Ordering::SeqCst);
-}
-
-pub static TICKS: AtomicU64 = AtomicU64::new(0);
 
 /// RAII marker for scheduler-critical sections, stored per-CPU.
 struct SchedCrit;
@@ -347,31 +323,24 @@ impl Drop for SchedCrit {
     }
 }
 
-pub fn ticks() -> u64 {
-    TICKS.load(Ordering::SeqCst)
-}
-
 pub fn current_task_id() -> u64 {
     smp::current_task()
 }
 
-/// Mark another task Finished. Only Ready (queued) tasks can be killed
-/// remotely; a task currently running on any CPU is refused.
+/// Mark a queued Ready task Finished and remove it from its CPU queue; a task
+/// currently running on any CPU is refused. Used by the soak churn loop.
+#[cfg(feature = "soak")]
 pub fn kill_task(id: u64) -> bool {
     let online = online_cpus();
     for cpu in 0..online {
-        let victim = {
-            let mut c = CPUS[cpu].lock();
-            if c.current.as_ref().map(|t| t.id) == Some(id) {
-                return false;
-            }
-            match c.queue.iter().position(|t| t.id == id) {
-                Some(pos) => Some(c.queue.remove(pos)),
-                None => None,
-            }
-        };
-        if victim.is_some() {
-            drop(victim);
+        let mut c = CPUS[cpu].lock();
+        if c.current.as_ref().map(|t| t.id) == Some(id) {
+            return false;
+        }
+        if let Some(pos) = c.queue.iter().position(|t| t.id == id) {
+            let t = c.queue.remove(pos);
+            drop(c);
+            t.set_state(TaskState::Finished);
             return true;
         }
     }
@@ -402,11 +371,6 @@ pub fn current_stack_top() -> u64 {
         Some(t) => t.stack_top(),
         None => 0,
     }
-}
-
-/// Expose the naked ISR for idt gate registration.
-pub fn timer_isr_addr() -> u64 {
-    timer_isr as u64
 }
 
 extern "C" fn task_finish_current() {
@@ -574,7 +538,7 @@ pub fn sched_start() -> ! {
     }
 }
 
-fn ap_idle() {
+extern "C" fn ap_idle() {
     loop {
         for _ in 0..64 {
             core::hint::spin_loop();

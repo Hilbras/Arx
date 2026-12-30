@@ -41,8 +41,8 @@ fn switch_worker(n: u64) {
     WORKERS_DONE.fetch_add(1, Ordering::SeqCst);
 }
 
-fn sw0() { switch_worker(5_000) }
-fn sw1() { switch_worker(5_000) }
+extern "C" fn sw0() { switch_worker(5_000) }
+extern "C" fn sw1() { switch_worker(5_000) }
 
 fn benchmark_switches() {
     SWITCHES.store(0, Ordering::SeqCst);
@@ -102,7 +102,7 @@ pub fn handle_page_fault() -> bool {
 }
 
 fn benchmark_page_faults() {
-    let frames = unsafe { crate::frame_allocator() };
+    let frames = crate::frame_allocator();
     let pm = crate::page_manager();
     let flags = PFlags::PRESENT | PFlags::WRITABLE | PFlags::NO_EXEC;
 
@@ -129,7 +129,7 @@ fn benchmark_page_faults() {
 
     let count = PF_COUNT.load(Ordering::SeqCst);
     crate::test::check(count == PF_PAGES as u64, "BENCH page-fault count mismatch");
-    let slots = unsafe { core::ptr::addr_of_mut!(PF_FRAMES) };
+    let slots = core::ptr::addr_of_mut!(PF_FRAMES);
     for i in 0..PF_PAGES {
         let addr = PF_BASE + i as u64 * 4096;
         let got = unsafe { core::ptr::read_volatile(addr as *const u64) };

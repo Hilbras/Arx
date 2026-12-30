@@ -23,6 +23,7 @@ pub enum ProcState {
 }
 
 pub struct Process {
+    #[allow(dead_code)]
     pub pid: u64,
     pub pml4: u64,
     pub state: ProcState,
@@ -103,7 +104,7 @@ pub fn start(pid: u64) -> bool {
     true
 }
 
-fn proc_entry(pid: u64) {
+extern "C" fn proc_entry(pid: u64) {
     {
         let mut procs = PROCS.lock();
         if let Some(p) = procs.get_mut(&pid) {
@@ -179,21 +180,6 @@ pub fn reap(pid: u64) -> bool {
         false
     }
 }
-pub fn state(pid: u64) -> Option<ProcState> {
-    PROCS.lock().get(&pid).map(|p| p.state)
-}
-
-
-/// PID of the process whose user task is currently running, if any.
-fn current_pid() -> Option<u64> {
-    let task = crate::sched::current_task_id();
-    let procs = PROCS.lock();
-    procs
-        .values()
-        .find(|p| p.task_id == task && p.state == ProcState::Running)
-        .map(|p| p.pid)
-}
-
 /// SYS_IPC_SEND for the calling process (per-process ring).
 pub fn ipc_send_current(msg: Msg) -> bool {
     let task = crate::sched::current_task_id();
@@ -214,20 +200,3 @@ pub fn ipc_recv_current() -> Option<Msg> {
         .and_then(|p| p.ipc_to_user.pop())
 }
 
-/// Kernel-side send to a process's user ring.
-pub fn ipc_send(pid: u64, msg: Msg) -> bool {
-    let procs = PROCS.lock();
-    match procs.get(&pid) {
-        Some(p) => p.ipc_to_user.push(msg),
-        None => false,
-    }
-}
-
-/// Kernel-side receive from a process's kernel ring.
-pub fn ipc_recv(pid: u64) -> Option<Msg> {
-    let procs = PROCS.lock();
-    match procs.get(&pid) {
-        Some(p) => p.ipc_to_kernel.pop(),
-        None => None,
-    }
-}

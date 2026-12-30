@@ -196,7 +196,7 @@ pub unsafe fn bring_up(apic_id: u8, lapic: &crate::lapic::Lapic, pml4_paddr: u64
     let block = BLOCK_PADDR as *mut u64;
     ptr::write_volatile(block.add(OFF_MAGIC / 8), AP_MAGIC);
     ptr::write_volatile(block.add(OFF_STACK / 8), stack);
-    ptr::write_volatile(block.add(OFF_ENTRY / 8), ap_main as u64);
+    ptr::write_volatile(block.add(OFF_ENTRY / 8), ap_main as *const () as u64);
     ptr::write_volatile(block.add(OFF_GS / 8), percpu);
     ptr::write_volatile(block.add(OFF_PML4 / 8), pml4_paddr);
     ptr::write_volatile(block.add(OFF_DONE / 8), 0);

@@ -23,15 +23,6 @@ pub struct HvmStartInfo {
 
 pub const HVM_MAGIC: u32 = 0x336ec578; // XEN_HVM_START_MAGIC_VALUE (PVH ABI)
 
-#[repr(C)]
-#[derive(Debug, Clone, Copy)]
-pub struct HvmModEntry {
-    pub paddr: u64,
-    pub size: u64,
-    pub cmdline_paddr: u64,
-    pub reserved: u64,
-}
-
 /// e820-compatible memory map entry (PVH ABI: 24 bytes, u32 type + pad).
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]

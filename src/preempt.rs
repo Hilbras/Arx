@@ -73,7 +73,7 @@ pub fn lapic_eoi(vaddr: u64) {
 
 /// Expose the naked stub address for IDT registration.
 pub fn timer_stub_addr() -> u64 {
-    timer_stub as u64
+    timer_stub as *const () as u64
 }
 
 /// Hook so T8 can assert ticks actually happened.

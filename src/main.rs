@@ -148,7 +148,7 @@ pub extern "C" fn kernel_main(boot_info_paddr: u64) -> ! {
     unsafe {
         for i in 0..(heap::HEAP_SIZE as u64 / FRAME_SIZE) {
             let pa = (*fa).alloc_frame().unwrap_or_else(|| test::fail("OOM reserving heap frames"));
-            core::ptr::write_bytes((pa as *mut u8), 0, FRAME_SIZE as usize);
+            core::ptr::write_bytes(pa as *mut u8, 0, FRAME_SIZE as usize);
             HEAP_FRAMES[i as usize] = pa;
         }
     }
@@ -267,7 +267,7 @@ pub fn frame_allocator() -> *mut FrameAlloc {
 /// HEAP_FRAMES, IDT, scheduler/LAPIC statics) live in .bss *after* boot.s's
 /// stack, so using stack_top lets the frame allocator hand out kernel .bss.
 fn kernel_image_end() -> u64 {
-    unsafe { core::ptr::addr_of!(__bss_end) as u64 }
+    core::ptr::addr_of!(__bss_end) as u64
 }
 
 // ---- Global page-manager handle (single-core: set once at boot) ------------
@@ -426,9 +426,9 @@ pub fn run_self_tests_resume() -> ! {
             crate::sched::sched_yield();
         }
     }
-    fn w0() { worker(0) }
-    fn w1() { worker(1) }
-    fn w2() { worker(2) }
+    extern "C" fn w0() { worker(0) }
+    extern "C" fn w1() { worker(1) }
+    extern "C" fn w2() { worker(2) }
 
     sched::spawn(w0);
     sched::spawn(w1);
@@ -439,7 +439,7 @@ pub fn run_self_tests_resume() -> ! {
     // Hand control to the scheduler forever: boot never returns from here.
     sched::sched_start();
 
-    fn driver() {
+    extern "C" fn driver() {
         for _ in 0..10_000 {
             let done = COUNTERS.iter().all(|c| c.load(core::sync::atomic::Ordering::SeqCst) >= 100);
             if done {

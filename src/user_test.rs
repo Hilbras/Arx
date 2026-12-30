@@ -6,13 +6,16 @@
 //! `SYS_TEST_EXIT` backdoor is armed only right before this task starts.
 
 use crate::frame::FrameAlloc;
-use crate::paging::{PFlags, PageManager};
+#[cfg(not(feature = "soak"))]
+use crate::paging::PFlags;
+use crate::paging::PageManager;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 const USER_CODE: u64 = 0x0000_0000_0040_0000;
 const USER_STACK: u64 = 0x0000_0000_0040_1000;
 const USER_MSG: u64 = 0x0000_0000_0040_3000;
+#[cfg(not(feature = "soak"))]
 const USER_STACK_TOP: u64 = 0x0000_0000_0040_2000;
 const USER_PAGE_SIZE: u64 = 0x1000;
 
@@ -55,6 +58,7 @@ pub fn test_exit_armed() -> bool {
 // bad: int3; int3
 // ok: mov eax,SYS_TEST_EXIT(6) | syscall
 #[cfg(not(feature = "bench"))]
+#[cfg(not(feature = "soak"))]
 static USER_BYTES: [u8; 44] = [
     0xb8, 0x01, 0x00, 0x00, 0x00,
     0xbf, 0x00, 0x30, 0x40, 0x00,
@@ -73,6 +77,7 @@ static USER_BYTES: [u8; 44] = [
 // mov r12d,2000; loop: mov eax,SYS_BENCH; syscall; dec r12; jnz loop
 // mov eax,SYS_TEST_EXIT(6); syscall
 #[cfg(feature = "bench")]
+#[cfg(not(feature = "soak"))]
 static USER_BYTES: [u8; 25] = [
     0x41, 0xbc, 0xd0, 0x07, 0x00, 0x00,
     0xb8, 0x05, 0x00, 0x00, 0x00,
@@ -93,16 +98,19 @@ pub unsafe fn setup(pm: &mut PageManager, frames: &mut FrameAlloc) {
     FRAMES = frames;
 }
 
+#[cfg(not(feature = "soak"))]
 unsafe fn alloc_frame() -> u64 {
     (*FRAMES).alloc_frame().unwrap_or_else(|| crate::test::fail("T11 frame alloc failed"))
 }
 
+#[cfg(not(feature = "soak"))]
 unsafe fn map_at(pm: &mut PageManager, vaddr: u64, paddr: u64, flags: PFlags) {
     if pm.map_page(vaddr, paddr, flags).is_none() {
         crate::test::fail("T11 map_page failed");
     }
 }
 
+#[cfg(not(feature = "soak"))]
 pub unsafe fn run() -> ! {
     // Mask timer and disable interrupts BEFORE any page-table work. A tick
     // landing mid-setup context-switches away from this boot context and never

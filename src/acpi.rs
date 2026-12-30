@@ -8,23 +8,6 @@
 //! 1 MiB (RSDP) and below 4 GiB (tables), readable via the boot identity map
 //! until M4 switches to proper high-half mapping.
 
-use crate::boot::BootInfo;
-
-/// Root System Description Pointer (ACPI 2.0+ style, 8-byte length).
-#[repr(C, packed)]
-pub struct Rsdp {
-    pub signature: [u8; 8], // "RSD PTR "
-    pub checksum: u8,
-    pub oem_id: [u8; 6],
-    pub revision: u8,
-    pub rsdt_addr: u32,
-    // ACPI 2.0+:
-    pub length: u32,
-    pub xsdt_addr: u64,
-    pub extended_checksum: u8,
-    pub reserved: [u8; 3],
-}
-
 /// SDT header common to RSDT/XSDT/MADT entries.
 #[repr(C, packed)]
 pub struct SdtHeader {
@@ -70,19 +53,6 @@ impl SdtHeader {
 /// MADT (APIC) table entry types we care about.
 pub const MADT_LAPIC: u8 = 0; // processor local APIC
 pub const MADT_IOAPIC: u8 = 1;
-pub const MADT_INT_OVERRIDE: u8 = 2;
-pub const MADT_LAPIC_NMI: u8 = 4;
-
-/// Processor Local APIC structure (type 0), 8 bytes total.
-#[repr(C, packed)]
-#[derive(Clone, Copy)]
-pub struct MadtLapic {
-    pub typ: u8,
-    pub length: u8,
-    pub acpi_uid: u8,
-    pub apic_id: u8,
-    pub flags: u32,
-}
 
 pub const LAPIC_ENABLED: u32 = 1;
 pub const LAPIC_ONLINE_CAPABLE: u32 = 1 << 1; // ACPI 6.0+
@@ -90,6 +60,7 @@ pub const LAPIC_ONLINE_CAPABLE: u32 = 1 << 1; // ACPI 6.0+
 #[derive(Clone, Copy)]
 pub struct CpuEntry {
     pub apic_id: u8,
+    #[allow(dead_code)]
     pub acpi_uid: u8,
     pub enabled: bool,
 }
@@ -266,7 +237,3 @@ unsafe fn parse_madt(madt_paddr: u64) -> Option<MadtInfo> {
     Some(info)
 }
 
-/// Convenience: read the RSDP address the PVH loader gave us.
-pub fn rsdp_from_boot(bi: &BootInfo) -> Option<u64> {
-    bi.rsdp_addr
-}

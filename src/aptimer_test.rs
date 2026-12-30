@@ -9,7 +9,7 @@ static SPIN_B: AtomicU64 = AtomicU64::new(0);
 static DONE: AtomicU64 = AtomicU64::new(0);
 static STOP: AtomicU64 = AtomicU64::new(0);
 
-fn spin_a() {
+extern "C" fn spin_a() {
     while STOP.load(Ordering::Relaxed) == 0 {
         SPIN_A.fetch_add(1, Ordering::Relaxed);
         core::hint::spin_loop();
@@ -17,7 +17,7 @@ fn spin_a() {
     DONE.fetch_add(1, Ordering::SeqCst);
 }
 
-fn spin_b() {
+extern "C" fn spin_b() {
     while STOP.load(Ordering::Relaxed) == 0 {
         SPIN_B.fetch_add(1, Ordering::Relaxed);
         core::hint::spin_loop();

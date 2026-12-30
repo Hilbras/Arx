@@ -36,16 +36,17 @@ impl Idt {
 
 static mut IDT: Idt = Idt { entries: [[0; 2]; 256] };
 
+#[allow(static_mut_refs)] // IDT is written once before any CPU uses it
 pub unsafe fn init() {
     let handlers: [u64; 32] = [
-        stub0 as u64, stub1 as u64, stub2 as u64, stub3 as u64,
-        stub4 as u64, stub5 as u64, stub6 as u64, stub7 as u64,
-        stub8 as u64, stub9 as u64, stub10 as u64, stub11 as u64,
-        stub12 as u64, stub13 as u64, stub14 as u64, stub15 as u64,
-        stub16 as u64, stub17 as u64, stub18 as u64, stub19 as u64,
-        stub20 as u64, stub21 as u64, stub22 as u64, stub23 as u64,
-        stub24 as u64, stub25 as u64, stub26 as u64, stub27 as u64,
-        stub28 as u64, stub29 as u64, stub30 as u64, stub31 as u64,
+        stub0 as *const () as u64, stub1 as *const () as u64, stub2 as *const () as u64, stub3 as *const () as u64,
+        stub4 as *const () as u64, stub5 as *const () as u64, stub6 as *const () as u64, stub7 as *const () as u64,
+        stub8 as *const () as u64, stub9 as *const () as u64, stub10 as *const () as u64, stub11 as *const () as u64,
+        stub12 as *const () as u64, stub13 as *const () as u64, stub14 as *const () as u64, stub15 as *const () as u64,
+        stub16 as *const () as u64, stub17 as *const () as u64, stub18 as *const () as u64, stub19 as *const () as u64,
+        stub20 as *const () as u64, stub21 as *const () as u64, stub22 as *const () as u64, stub23 as *const () as u64,
+        stub24 as *const () as u64, stub25 as *const () as u64, stub26 as *const () as u64, stub27 as *const () as u64,
+        stub28 as *const () as u64, stub29 as *const () as u64, stub30 as *const () as u64, stub31 as *const () as u64,
     ];
     for (v, h) in handlers.iter().enumerate() {
         IDT.entry(v, *h);
@@ -72,13 +73,8 @@ pub unsafe fn load() {
     );
 }
 
-/// Register the timer ISR (vector 32) and its dispatch. Called after idt::init
-/// once the LAPIC is mapped; interrupts stay off until the caller does `sti`.
-pub unsafe fn register_timer(timer_isr: unsafe extern "C" fn() -> !) {
-    IDT.entry(32, timer_isr as u64);
-}
-
 /// Register an arbitrary vector with a naked ISR (used for timer now, IRQs later).
+#[allow(static_mut_refs)] // single-owner boot-time write
 pub unsafe fn set_gate(vector: usize, handler: u64) {
     IDT.entry(vector, handler);
 }
@@ -179,8 +175,6 @@ stub_noerr!(stub28, 28); // reserved
 stub_noerr!(stub29, 29); // #VC / reserved
 stub_noerr!(stub30, 30); // #SX / reserved
 stub_noerr!(stub31, 31); // reserved
-// Vector 32: APIC timer — the preemption interrupt (M3 scheduler).
-stub_noerr!(stub32, 32);
 
 #[cfg(feature = "bench")]
 extern "C" fn pf_dispatch(frame: &InterruptFrame, error: u64) {

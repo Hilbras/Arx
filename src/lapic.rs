@@ -8,16 +8,12 @@
 use core::arch::asm;
 use crate::paging::{PageManager, PFlags};
 
-pub const LAPIC_DEFAULT_BASE: u64 = 0xFEE0_0000;
 const TIMER_VECTOR: u8 = 32;
 
 // LAPIC register offsets (u32-sized, 128-bit aligned spacing)
 const REG_ID: usize = 0x20;
-const REG_EOI: usize = 0xB0;
 const REG_SIVR: usize = 0xF0;
-const REG_ICR: usize = 0x380;
 const REG_DCR: usize = 0x3E0;
-const REG_TIMER_ICR: usize = 0x380; // initial count (same offset as ICR: 0x380)
 const REG_TIMER_INIT: usize = 0x380;
 const REG_TIMER_CUR: usize = 0x390;
 const REG_LVT_TIMER: usize = 0x320;
@@ -96,22 +92,6 @@ impl Lapic {
         self.write(REG_LVT_TIMER, 0x10000); // masked
     }
 
-    pub fn read_lvt(&self) -> u32 {
-        self.read(REG_LVT_TIMER)
-    }
-
-    pub fn read_dcr(&self) -> u32 {
-        self.read(REG_DCR)
-    }
-
-    pub fn read_cur(&self) -> u32 {
-        self.read(REG_TIMER_CUR)
-    }
-
-    pub fn send_eoi(&self) {
-        self.write(REG_EOI, 0);
-    }
-
     /// ICR low dword write (xAPIC: 0x300). High dword (dest) at 0x310.
     pub fn write_raw(&self, offset: usize, v: u32) {
         self.write(offset, v);
@@ -129,37 +109,6 @@ impl Lapic {
         let low = (6u32 << 8) | (vector as u32); // startup + vector
         self.write_raw(0x310, (apic_id as u32) << 24);
         self.write_raw(0x300, low);
-    }
-
-    /// Busy-wait ~`us` microseconds via PIT channel 0 (best-effort granularity).
-    pub fn wait_us_unused(us: u32) {
-        // PIT at ~1.193 MHz: us*1.193 ticks. Keep it simple; QEMU granularity
-        // is fine for the 10ms/200us INIT-SIPI spacing.
-        let ticks = ((us as u64) * 1193 + 999) / 1000;
-        unsafe {
-            // Channel 0 one-shot: mode 0, lo/hi.
-            asm!("out dx, al", in("dx") 0x43u16, in("al") 0x30u8, options(nomem, nostack));
-            asm!("out dx, al", in("dx") 0x40u16, in("al") (ticks as u8), options(nomem, nostack));
-            asm!("out dx, al", in("dx") 0x40u16, in("al") ((ticks >> 8) as u8), options(nomem, nostack));
-            // Status: port 0x61 bit 5 doesn't apply to ch0; poll counter via
-            // readback (latch count, read 0x40).
-            loop {
-                asm!("out dx, al", in("dx") 0x43u16, in("al") 0x00u8, options(nomem, nostack));
-                let lo: u8;
-                let hi: u8;
-                asm!("in al, dx", in("dx") 0x40u16, lateout("al") lo, options(nomem, nostack));
-                asm!("in al, dx", in("dx") 0x40u16, lateout("al") hi, options(nomem, nostack));
-                let c = ((hi as u16) << 8) | lo as u16;
-                if c == 0 || c == 0xFFFF && false {
-                    // count wrapped to 0 => expired (mode 0 clamps at 0xFFFF? no:
-                    // mode 0 terminal count = 0). c==0 means expired.
-                    break;
-                }
-                if c == 0 {
-                    break;
-                }
-            }
-        }
     }
 
     pub fn current_count(&self) -> u32 {

@@ -22,14 +22,14 @@ fn worker(slot: usize) {
     }
 }
 
-fn w0() { worker(0) }
-fn w1() { worker(1) }
-fn w2() { worker(2) }
-fn w3() { worker(3) }
+extern "C" fn w0() { worker(0) }
+extern "C" fn w1() { worker(1) }
+extern "C" fn w2() { worker(2) }
+extern "C" fn w3() { worker(3) }
 
 fn churn_frames(round: u64) {
     let pm = crate::page_manager();
-    let frames = unsafe { crate::frame_allocator() };
+    let frames = crate::frame_allocator();
     let mut held = [0u64; 32];
     for (i, h) in held.iter_mut().enumerate() {
         *h = unsafe { (*frames).alloc_frame() }
@@ -103,7 +103,7 @@ fn churn_tasks(round: u64) {
 
 pub fn run() -> ! {
     kprintln!("M7 soak starting (feature=soak, no exit)");
-    let frames = unsafe { crate::frame_allocator() };
+    let frames = crate::frame_allocator();
     // Warm page-table allocations once; steady-state frame count excludes them.
     churn_frames(0);
     let baseline = unsafe { (*frames).frames_used() };

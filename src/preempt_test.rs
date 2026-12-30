@@ -10,7 +10,7 @@ pub static SPIN0: AtomicU64 = AtomicU64::new(0);
 pub static SPIN1: AtomicU64 = AtomicU64::new(0);
 static STOP: AtomicU64 = AtomicU64::new(0);
 
-fn spinner(slot: usize) {
+extern "C" fn spinner(slot: usize) {
     loop {
         if STOP.load(Ordering::Relaxed) != 0 {
             break;
@@ -24,8 +24,8 @@ fn spinner(slot: usize) {
     }
 }
 
-fn s0() { spinner(0) }
-fn s1() { spinner(1) }
+extern "C" fn s0() { spinner(0) }
+extern "C" fn s1() { spinner(1) }
 
 pub fn run() -> ! {
     kprintln!("T8 enabling LAPIC timer preemption (two non-yielding spinners)");

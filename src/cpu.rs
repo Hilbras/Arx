@@ -12,7 +12,7 @@ const CPUID_SMAP: u32 = 1 << 20;
 
 /// Enable SMEP/SMAP if the CPU advertises them. Safe to call once per boot.
 pub fn init() {
-    let leaf = unsafe { core::arch::x86_64::__cpuid(7) };
+    let leaf = core::arch::x86_64::__cpuid(7);
     let mut cr4: u64;
     unsafe {
         core::arch::asm!("mov {}, cr4", out(reg) cr4, options(nostack));
