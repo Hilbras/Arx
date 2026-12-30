@@ -102,8 +102,8 @@ preemption on CPU 1.
 
 - `CpuSched` (`CPUS[cpu]` mutex) holds each CPU's queue, `current` task and
   `pending_prev` handoff slot; `MAX_CPUS = 32`.
-- `spawn_any`/`spawn_with_arg_any` place tasks on the least-loaded online CPU;
-  `spawn_with_affinity` pins to a chosen CPU; default spawns stay CPU 0 pinned.
+- `spawn_any` places tasks on the least-loaded online CPU; `spawn_with_affinity`
+  pins to a chosen CPU; default spawns stay CPU 0 pinned.
 - Idle CPUs steal `Ready` `CPU_ANY` or CPU-affine tasks by locking one victim
   queue at a time (no nested CPU locks).
 - `PerCpu.in_sched` and `PerCpu.current_task` make scheduler flags per-CPU.

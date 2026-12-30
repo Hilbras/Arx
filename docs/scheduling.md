@@ -53,8 +53,7 @@ struct CpuSched {
   deadlock.
 - Default `spawn`/`spawn_with_pml4`/`spawn_with_arg*` pin to CPU 0 (BSP) so
   process and user-transition tests stay deterministic.
-- `spawn_any` / `spawn_with_arg_any` create `CPU_ANY` tasks for multi-CPU work
-  (T17).
+- `spawn_any` creates `CPU_ANY` tasks for multi-CPU work (T17).
 
 ## Spawning
 
@@ -62,10 +61,9 @@ struct CpuSched {
 - `spawn_any(f: fn()) -> u64`: uses `paging::current_pml4()`, `CPU_ANY`.
 - `spawn_with_pml4(f: fn(), pml4: u64) -> u64`: task switches to this PML4 on
   entry (used by the isolated block driver), CPU 0 affinity.
-- `spawn_with_arg(f, arg)` / `spawn_with_arg_pml4(f, arg, pml4)` place the
-  argument in `r13` and return to `task_entry_arg` (CPU 0 affinity).
-- `spawn_with_arg_any(f, arg)` places the argument in `r13` with `CPU_ANY`
-  affinity.
+- `spawn_with_arg_pml4(f, arg, pml4)` places the argument in `r13` and
+  returns to `task_entry_arg` (CPU 0 affinity). Task entries are
+  `extern "C" fn` for FFI safety.
 - `Task::spawn(id, f, pml4, affinity)` builds the initial stack image exactly
   as `switch_to` expects:
 
@@ -150,9 +148,9 @@ Preemption is covered in [Preemption](preemption.md).
 
 ## Kill paths
 
-- `kill_task(id)`: scans online CPU queues; removes a queued Ready task with
-  that id (dropping its stack once the lock is released). A task currently
-  running on any CPU is refused (`false`).
+- `kill_task(id)` (soak feature only): scans online CPU queues and removes a
+  queued Ready task with that id. A task currently running on any CPU is
+  refused (`false`).
 - `kill_current_task() -> !`: marks the calling CPU's current task `Finished`,
   yields, and halts if it ever returns. Used from `T14`/process exit paths.
 
@@ -161,13 +159,11 @@ Preemption is covered in [Preemption](preemption.md).
 | Item | Purpose |
 |---|---|
 | `spawn`, `spawn_any`, `spawn_with_pml4`, `spawn_with_affinity` | create tasks |
-| `spawn_with_arg`, `spawn_with_arg_pml4`, `spawn_with_arg_any` | create tasks with one u64 argument |
+| `spawn_with_arg_pml4` | create a task with one u64 argument |
 | `sched_yield`, `sched_start`, `ap_start` | scheduling entry points (BSP / AP) |
 | `preempt_tick` | timer-ISR preemption |
-| `kill_task`, `kill_current_task` | termination |
-| `current_task_id`, `ticks`, `current_stack_top` | introspection / syscall |
-| `timer_isr_addr` | legacy helper exposing the timer ISR |
-| `TICKS` | legacy tick diagnostic |
+| `kill_current_task` | termination (soak also uses `kill_task`) |
+| `current_task_id`, `current_stack_top` | introspection / syscall |
 | `MAX_CPUS`, `CPU_ANY` | per-CPU queue and affinity constants |
 
 ## Scheduling self-tests
