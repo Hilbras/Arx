@@ -13,12 +13,16 @@ pub struct Msg { pub seq: u64, pub payload: u64 }
 
 ```rust
 pub struct Ring<const N: usize> {
-    head: AtomicUsize,
-    tail: AtomicUsize,
+    head: PaddedHead,   // AtomicUsize, align(64)
+    tail: PaddedTail,   // AtomicUsize, align(64)
     slots: UnsafeCell<[Msg; N]>,
     lock: Mutex<()>,
 }
 ```
+
+`PaddedHead`/`PaddedTail` are `#[repr(C, align(64))]` wrappers so the
+producer index and consumer index never share a cache line (no false
+sharing between the two sides of the ring).
 
 - Generic over capacity `N`; the ring is full when
   `head.wrapping_sub(tail) >= N` and empty when `tail == head`.
@@ -59,7 +63,8 @@ The block driver API uses its own rings (`BLOCK_SUB`, `BLOCK_CMP`, both
 
 - One trap per message is still the model; the documented goal is batching
   wakeups so one syscall covers a batch of messages (not yet implemented).
-- The rings are cache-line sized in the header documentation; the Rust struct
-  itself is not explicitly cache-line padded — padding is a planned tuning
-  step (see [Roadmap](roadmap.md)).
+- The ring indices are cache-line padded (`PaddedHead`/`PaddedTail`,
+  `align(64)`), so producer and consumer indices never false-share. The
+  whole-operation spinlock remains until batched wakeups land (see
+  [Roadmap](roadmap.md)).
 - Ring capacity is fixed at 64 (kernel/user) and 32 (block API).

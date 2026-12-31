@@ -46,7 +46,10 @@ timeout 60 stdbuf -o0 -e0 qemu-system-x86_64 \
     > .tmp/test-serial.log 2>&1
 ```
 
-- `truncate -s 1M /tmp/arx-blk.img` creates the disk image.
+- `truncate -s 1M /tmp/arx-blk.img` creates the disk image. Set
+  `ARX_TEST_DISK` (tests) or `ARX_SOAK_DISK` (soak) to use a different image —
+  useful when a long soak already holds the default image (QEMU takes a write
+  lock on the drive, so a second QEMU on the same image fails to start).
 - `-cpu qemu64,+smep,+smap` makes QEMU expose SMEP/SMAP so the kernel enables
   and tests them.
 - Serial log is written unbuffered to `.tmp/test-serial.log`.

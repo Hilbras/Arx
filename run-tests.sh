@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 cargo build --target x86_64-unknown-none || exit 1
 KERNEL=target/x86_64-unknown-none/debug/arx-kernel
 mkdir -p .tmp
-DISK=/tmp/arx-blk.img
+DISK="${ARX_TEST_DISK:-/tmp/arx-blk.img}"
 truncate -s 1M "$DISK"
 
 rm -f .tmp/test-serial.log

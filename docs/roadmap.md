@@ -55,8 +55,9 @@ Pending evidence:
    read-mostly structures where needed.
 3. **Memory** — slab/size-class allocator instead of first-fit free-list;
    huge pages; PCID to reduce TLB flushes.
-4. **IPC** — true batched wakeups (one trap per batch), cache-line-padded ring
-   indices.
+4. **IPC** — true batched wakeups (one trap per batch). Ring indices are now
+   cache-line padded (`PaddedHead`/`PaddedTail`); the whole-operation lock
+   remains until batching lands.
 5. **I/O** — interrupt coalescing, zero-copy user buffers, modern virtio, more
    drivers (network).
 6. **Hardware boot** — Limine/UEFI image for bare metal.

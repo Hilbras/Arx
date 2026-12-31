@@ -16,9 +16,18 @@ pub struct Msg {
     pub payload: u64,
 }
 
+/// Producer index, cache-line padded away from the consumer index so the two
+/// sides never false-share. `head` is written by the producer only.
+#[repr(C, align(64))]
+struct PaddedHead(AtomicUsize);
+
+/// Consumer index, cache-line padded away from the producer index.
+#[repr(C, align(64))]
+struct PaddedTail(AtomicUsize);
+
 pub struct Ring<const N: usize> {
-    head: AtomicUsize,
-    tail: AtomicUsize,
+    head: PaddedHead,
+    tail: PaddedTail,
     slots: UnsafeCell<[Msg; N]>,
     lock: Mutex<()>,
 }
@@ -30,8 +39,8 @@ unsafe impl<const N: usize> Sync for Ring<N> {}
 impl<const N: usize> Ring<N> {
     pub const fn new() -> Self {
         Self {
-            head: AtomicUsize::new(0),
-            tail: AtomicUsize::new(0),
+            head: PaddedHead(AtomicUsize::new(0)),
+            tail: PaddedTail(AtomicUsize::new(0)),
             slots: UnsafeCell::new([Msg { seq: 0, payload: 0 }; N]),
             lock: Mutex::new(()),
         }
@@ -39,32 +48,32 @@ impl<const N: usize> Ring<N> {
 
     pub fn push(&self, msg: Msg) -> bool {
         let _guard = self.lock.lock();
-        let head = self.head.load(Ordering::Relaxed);
-        let tail = self.tail.load(Ordering::Acquire);
+        let head = self.head.0.load(Ordering::Relaxed);
+        let tail = self.tail.0.load(Ordering::Acquire);
         if head.wrapping_sub(tail) >= N {
             return false;
         }
         unsafe { (*self.slots.get())[head % N] = msg };
-        self.head.store(head.wrapping_add(1), Ordering::Release);
+        self.head.0.store(head.wrapping_add(1), Ordering::Release);
         true
     }
 
     pub fn pop(&self) -> Option<Msg> {
         let _guard = self.lock.lock();
-        let tail = self.tail.load(Ordering::Relaxed);
-        let head = self.head.load(Ordering::Acquire);
+        let tail = self.tail.0.load(Ordering::Relaxed);
+        let head = self.head.0.load(Ordering::Acquire);
         if tail == head {
             return None;
         }
         let msg = unsafe { (*self.slots.get())[tail % N] };
-        self.tail.store(tail.wrapping_add(1), Ordering::Release);
+        self.tail.0.store(tail.wrapping_add(1), Ordering::Release);
         Some(msg)
     }
 
     pub fn reset(&self) {
         let _guard = self.lock.lock();
-        self.head.store(0, Ordering::SeqCst);
-        self.tail.store(0, Ordering::SeqCst);
+        self.head.0.store(0, Ordering::SeqCst);
+        self.tail.0.store(0, Ordering::SeqCst);
     }
 }
 

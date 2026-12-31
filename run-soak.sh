@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 DURATION="${SOAK_SECONDS:-86400}"
 MIN_HEARTBEATS="${SOAK_MIN_HEARTBEATS:-10}"
 KERNEL=target/x86_64-unknown-none/debug/arx-kernel
-DISK=/tmp/arx-blk.img
+DISK="${ARX_SOAK_DISK:-/tmp/arx-blk.img}"
 LOG="${SOAK_LOG:-.tmp/soak.log}"
 mkdir -p .tmp
 
